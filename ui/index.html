@@ -13,16 +13,16 @@
     <aside class="side">
       <div class="brand">loadout</div>
       <input id="projectSearch" class="search" type="search" placeholder="Chercher un projet" spellcheck="false">
-      <div class="side-label">Projet</div>
+      <h2>Projets</h2>
       <ul id="projectList" class="project-list"></ul>
       <details class="add-project">
-        <summary>+ Autre dossier</summary>
+        <summary>Ouvrir un autre dossier</summary>
         <div class="row">
           <input id="projectInput" type="text" placeholder="C:\Users\moi\projet" spellcheck="false">
           <button id="projectOpen" class="btn">Ouvrir</button>
         </div>
       </details>
-      <div class="side-label">Presets</div>
+      <h2>Presets</h2>
       <nav id="presetTabs" class="preset-list" aria-label="Presets"></nav>
       <div class="side-foot">
         <button id="helpBtn" class="link quiet">Comment ça marche</button>
@@ -40,7 +40,9 @@
       <div id="map" class="map" hidden>
         <canvas id="mapCanvas" aria-label="Carte de ce que Claude charge avec ce preset"></canvas>
         <div id="mapTip" class="map-tip" hidden></div>
+        <div class="map-tools"><button id="mapFit" class="btn small">Recentrer</button></div>
         <div id="mapLegend" class="map-legend"></div>
+        <div class="map-hint">Molette pour zoomer, glisser pour déplacer, clic pour activer ou couper</div>
       </div>
     </main>
 
@@ -67,8 +69,11 @@
       <dt>Coffre Obsidian</dt><dd>Un dossier de notes. Ouvert, Claude peut lire et modifier les notes en plus du projet (comme <code>--add-dir</code>).</dd>
     </dl>
     <h3>Liste ou carte</h3>
-    <p>La carte montre la même chose autrement : au centre, Claude. Ce qui est actif est relié et nourrit le centre ;
-      ce qui est coupé dérive au bord, sans lien. Clique un point pour l'activer ou le couper.</p>
+    <p>La carte montre tout ce qui est installé, comme le graphe d'Obsidian. Chaque plugin, dossier de skills ou coffre
+      forme un nuage avec ce qu'il contient : les notes d'un coffre et leurs liens, les fichiers d'une skill, le contenu d'un plugin.
+      Un trait relie aussi deux éléments quand l'un cite l'autre (un CLAUDE.md qui parle d'une skill, par exemple).
+      Ce qui est actif est rattaché à Claude, au centre, et prend sa couleur ; ce qui est coupé reste gris et s'éloigne.
+      Clique un point pour activer ou couper ce qu'il représente.</p>
     <h3>Les trois façons d'appliquer</h3>
     <dl>
       <dt>Ce projet, pour moi</dt><dd>Écrit dans <code>.claude/settings.local.json</code> du projet. Personne d'autre n'est touché.</dd>

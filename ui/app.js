@@ -49,6 +49,17 @@ function renderAll() {
   renderEditor();
   renderApply();
 }
+// Graphe de la carte : relu quand le projet ou la liste des coffres change.
+let graphKey = null;
+const ensureGraph = guard(async () => {
+  if (state.view !== 'map' || !state.data) return;
+  const vaults = [...new Set(state.presets.flatMap((p) => p.vaults || []))];
+  const key = (state.project || '') + '|' + vaults.join('|');
+  if (key === graphKey) return;
+  graphKey = key;
+  MapView.setGraph(await api('POST', '/api/graph', { project: state.project, vaults }));
+});
+
 function setView(v) {
   state.view = v;
   store.set('loadout.view', v);
@@ -58,6 +69,7 @@ function setView(v) {
   $('viewMap').classList.toggle('selected', v === 'map');
   if (v === 'map') MapView.start(); else MapView.stop();
   if (state.data) renderEditor();
+  ensureGraph();
 }
 function setSaveState(text) {
   state.saveState = text;
@@ -86,6 +98,7 @@ async function load(project) {
   state.preview = null;
   renderAll();
   refreshPreview();
+  ensureGraph();
 }
 
 // === [enregistrement et aperçu automatiques] ===
@@ -103,7 +116,7 @@ function changed(rerenderEditor) {
   saveSoon();
   previewSoon();
   View.presetTabs(state, handlers);
-  if (state.view === 'map') MapView.update(state, handlers);
+  if (state.view === 'map') { MapView.update(state, handlers); ensureGraph(); }
   else if (rerenderEditor) View.editor(state, handlers);
   if (rerenderEditor) View.presetHead(state, handlers);
 }

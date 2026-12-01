@@ -39,6 +39,10 @@ w(process.env.CLAUDE_DESKTOP_CONFIG, { mcpServers: { blender: {}, github: {} } }
 w(path.join(cfg, '.claude.json'), { mcpServers: { github: {}, figma: {} }, projects: { [proj]: { mcpServers: { local1: {} } } } });
 w(process.env.OBSIDIAN_CONFIG, { vaults: { a1: { path: vault, ts: 1, open: true }, b2: { path: path.join(tmp, 'coffre-supprime'), ts: 2 } } });
 w(path.join(vault, '.obsidian', 'app.json'), '{}');
+w(path.join(vault, 'Index.md'), 'Voir [[Luau|le langage]] et [[Dossier/Caméra#réglages]].\n');
+w(path.join(vault, 'Luau.md'), 'Style : [lien](Index.md). Skill luau-style.\n');
+w(path.join(vault, 'Dossier', 'Caméra.md'), 'Rien.\n');
+w(path.join(vault, 'Seule.md'), 'Sans lien.\n');
 w(path.join(proj, '.mcp.json'), { mcpServers: { rojo: {}, db: {} } });
 w(path.join(proj, 'default.project.json'), '{}');
 w(path.join(proj, 'src', 'main.luau'), '');
@@ -183,6 +187,20 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     assert.strictEqual(fs.readFileSync(path.join(proj, '.claude', 'settings.local.json'), 'utf8'), before);
   });
 
+  await test('graphe : nuages, liens entre notes, mentions', () => {
+    const { buildGraph } = require('../src/graph');
+    const g = buildGraph(scan(proj));
+    const has = (s, t, kind) => g.links.some((l) => l.s.endsWith(s) && l.t.endsWith(t) && l.kind === kind);
+    const notes = g.nodes.filter((n) => n.note).map((n) => n.label).sort();
+    assert.deepStrictEqual(notes, ['Caméra', 'Index', 'Luau', 'Seule']);
+    assert.ok(has('Index.md', 'Luau.md', 'note') && has('Index.md', 'Caméra.md', 'note') && has('Luau.md', 'Index.md', 'note'));
+    assert.ok(has('Notes Roblox', 'Seule.md', 'contains'), 'note sans lien rattachée au coffre');
+    assert.ok(has('Luau.md', 'skill:luau-style', 'mention'), 'une note qui cite une skill');
+    assert.ok(g.nodes.find((n) => n.id === 'plugin:outils@market').anchor);
+    assert.ok(has('plugin:outils@market', 'pagent:outils:testeur', 'contains'));
+    assert.ok(g.links.every((l) => g.nodes.some((n) => n.id === l.s) && g.nodes.some((n) => n.id === l.t)));
+  });
+
   await test('détection et stockage des presets', () => {
     const sug = presets.suggestPresets(proj, [roblox, art]);
     assert.deepStrictEqual(sug, [{ id: 'roblox', hits: ['default.project.json', '*.luau'] }]);
@@ -214,6 +232,11 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
       assert.ok(live.summary.off.plugins.includes('outils@market'));
       assert.strictEqual(st.projects[0].path, proj);
       assert.strictEqual((await fetch(base + '/view.js')).status, 200);
+      const font = await fetch(base + '/bricolage.woff2');
+      assert.strictEqual(font.headers.get('content-type'), 'font/woff2');
+      assert.ok((await font.arrayBuffer()).byteLength > 100000);
+      const graph = await (await fetch(base + '/api/graph', { method: 'POST', headers: { 'X-Loadout-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project: proj }) })).json();
+      assert.ok(graph.nodes.length > 10 && graph.links.length > 5);
     } finally { server.close(); }
   });
 

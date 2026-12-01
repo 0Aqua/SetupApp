@@ -1,268 +1,358 @@
-// Carte : le preset vu comme un organisme. Au centre, Claude. Ce qui est actif se rapproche et y est relié
-// par un fil où remontent des impulsions (ce que Claude charge) ; ce qui est coupé dérive au bord, sans lien.
-// Un coffre échange dans les deux sens (lecture et écriture). Une skill coupée dans un plugin actif garde
-// un fil en pointillé (encore listée, appel refusé). Clic sur un point : activer ou couper.
+// Carte : tout ce qui est installé, en graphe à forces comme celui d'Obsidian.
+// Chaque plugin, dossier de skills, coffre… forme un nuage avec ce qu'il contient (notes et leurs liens,
+// fichiers d'une skill, contenu d'un plugin). Les traits ont un sens : « contient », lien entre notes,
+// ou mention (pointillés : un texte qui cite un autre élément). Ce qui est actif est rattaché à Claude,
+// au centre, et prend la couleur de sa catégorie ; ce qui est coupé reste gris et s'éloigne.
+// Données : POST /api/graph (src/graph.js). Les textes du disque sont dessinés en texte (canvas).
 'use strict';
 
 const MapView = (() => {
-  // === [réglages] ===
-  const CATS = [
-    { key: 'plugins', label: 'Plugins', color: '#e9e9e6' },
-    { key: 'skills', label: 'Skills', color: '#7ce38b' },
-    { key: 'mcp', label: 'MCP', color: '#7fb0ff' },
-    { key: 'agents', label: 'Agents', color: '#b79cff' },
-    { key: 'memory', label: 'Instructions', color: '#e9c46a' },
-    { key: 'vaults', label: 'Coffres', color: '#f08bb4' },
-  ];
-  const CAT = Object.fromEntries(CATS.map((c, i) => [c.key, { ...c, index: i }]));
+  // === [couleurs et réglages] ===
+  const CSS = getComputedStyle(document.documentElement);
+  const v = (name) => CSS.getPropertyValue(name).trim();
+  const CATS = {
+    plugins: { label: 'Plugins', color: v('--ochre') },
+    skills: { label: 'Skills', color: v('--moss') },
+    mcp: { label: 'Serveurs MCP', color: v('--cobalt') },
+    agents: { label: 'Agents', color: v('--madder') },
+    memory: { label: 'Instructions', color: v('--sand') },
+    vaults: { label: 'Coffres', color: v('--iris') },
+  };
+  const TEXT = v('--text'), MUTED = v('--muted'), OFF = '#5d5c59', BG = v('--bg');
+  const FONT = '"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif';
+  const REST = { contains: 30, note: 42, vaultSoft: 70, mention: 150, feed: 190 };
+  const STIFF = { contains: 0.09, note: 0.05, vaultSoft: 0.015, mention: 0.004, feed: 0.02 };
+  const BULK = { 'group:userSkills': 'userSkills', 'group:projectSkills': 'projectSkills', 'group:syncedSkills': 'syncedSkills', 'group:builtinSkills': 'builtinSkills', 'group:mcp': 'mcp', 'group:agents': 'agents', 'group:memory': 'memory' };
 
-  let canvas, ctx, tip, legend, raf = 0, running = false, W = 0, H = 0, dpr = 1;
-  let nodes = new Map(); // id -> nœud (garde les positions d'une mise à jour à l'autre)
-  let hover = null, st = null, h = null, t0 = performance.now();
+  let canvas, ctx, tip, legend, W = 0, H = 0, dpr = 1;
+  let nodes = [], byId = new Map(), links = [], groups = new Map();
+  let view = { k: 1, x: 0, y: 0 }, alpha = 1, raf = 0, running = false, fitted = false;
+  let hover = null, drag = null, st = null, h = null;
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  // Petit hasard stable par nom : même place à chaque ouverture.
+  const rgba = (hex, a) => 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')';
   function hash(s) { let x = 2166136261; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0) / 4294967296; }
 
-  // === [nœuds à partir du preset] ===
-  function build(state, handlers) {
-    const p = state.presets.find((x) => x.id === state.selected);
-    if (!p || !state.data) return [];
-    const inv = state.data.inventory;
-    const off = new Set(p.pluginSkillsOff);
-    const list = [];
-    const add = (o) => list.push(o);
-    for (const pl of inv.plugins) {
-      const on = p.plugins.includes(pl.id);
-      const pid = 'plugin:' + pl.id;
-      add({ id: pid, cat: 'plugins', label: pl.name || pl.id, desc: pl.description, on, toggle: (v) => handlers.toggle('plugins', pl.id, v) });
-      const kids = [
-        ...pl.skills.map((s) => ({ key: s.fullName, label: s.fullName, desc: s.description, cat: 'skills', skill: true })),
-        ...(pl.agents || []).map((a) => ({ key: 'agent:' + a.name, label: a.name, desc: a.description, cat: 'agents' })),
-        ...(pl.mcp || []).map((m) => ({ key: 'mcp:' + m.fullName, label: m.name, desc: 'Serveur MCP du plugin', cat: 'mcp' })),
-      ];
-      kids.forEach((k, i) => add({ id: 'sub:' + k.key, cat: k.cat, parent: pid, sibling: i, siblings: kids.length, label: k.label, desc: k.desc,
-        on: on && !off.has(k.key), listed: k.skill && on && off.has(k.key), locked: !on,
-        toggle: (v) => handlers.toggle('pluginSkillsOff', k.key, !v) }));
+  // === [données] ===
+  // Graphe reçu du serveur : garde les positions des points déjà connus.
+  function setGraph(data) {
+    const old = byId;
+    const hub = { id: 'claude', label: 'Claude', hub: true, group: 'claude', cat: null, fx: 0, fy: 0 };
+    nodes = [hub, ...data.nodes.map((n) => ({ ...n }))];
+    byId = new Map(nodes.map((n) => [n.id, n]));
+    groups = new Map();
+    for (const n of nodes) {
+      if (n.hub) continue;
+      if (!groups.has(n.group)) groups.set(n.group, { id: n.group, nodes: [], anchor: null, cat: n.cat });
+      const g = groups.get(n.group);
+      g.nodes.push(n);
+      if (n.anchor) g.anchor = n;
     }
-    for (const s of [...inv.userSkills, ...inv.projectSkills, ...inv.syncedSkills, ...inv.builtinSkills]) {
-      add({ id: 'skill:' + s.name, cat: 'skills', label: s.name, desc: s.description, on: p.skills.includes(s.name), toggle: (v) => handlers.toggle('skills', s.name, v) });
-    }
-    for (const m of inv.mcp) add({ id: 'mcp:' + m.name, cat: 'mcp', label: m.name, desc: 'Serveur MCP', on: p.mcp.includes(m.name), toggle: (v) => handlers.toggle('mcp', m.name, v) });
-    for (const a of inv.agents) add({ id: 'agent:' + a.name, cat: 'agents', label: a.name, desc: a.description, on: !p.agentsOff.includes(a.name), toggle: (v) => handlers.toggle('agentsOff', a.name, !v) });
-    for (const f of inv.memory) add({ id: 'mem:' + f.key, cat: 'memory', label: f.rel, desc: f.description, on: !p.memoryOff.includes(f.key), toggle: (v) => handlers.toggle('memoryOff', f.key, !v) });
-    for (const v of View.vaultList(inv, p)) add({ id: 'vault:' + v.path, cat: 'vaults', label: v.name, desc: v.path, on: p.vaults.includes(v.path), vault: true, toggle: (val) => handlers.toggle('vaults', v.path, val) });
-    return list;
+    // Places de départ : les nuages en cercle, leur contenu autour de leur point principal.
+    const list = [...groups.values()];
+    list.forEach((g, i) => {
+      const a = (i / list.length) * Math.PI * 2 + 0.3;
+      const r = 260 + 60 * hash(g.id);
+      for (const n of g.nodes) {
+        const o = old.get(n.id);
+        if (o) { n.x = o.x; n.y = o.y; continue; }
+        const j = n.anchor ? 0 : 30 + 50 * hash(n.id);
+        const b = hash(n.id + 'a') * Math.PI * 2;
+        n.x = Math.cos(a) * r + Math.cos(b) * j;
+        n.y = Math.sin(a) * r + Math.sin(b) * j;
+      }
+    });
+    hub.x = 0; hub.y = 0;
+    for (const n of nodes) { n.vx = 0; n.vy = 0; n.degree = 0; }
+    links = data.links.map((l) => ({ ...l, source: byId.get(l.s), target: byId.get(l.t) })).filter((l) => l.source && l.target);
+    for (const l of links) { l.source.degree++; l.target.degree++; }
+    applyState();
+    alpha = 1;
+    if (!old.size) { for (let i = 0; i < 260; i++) tick(); fitted = false; }
+    if (running && !fitted) fit();
   }
 
-  // === [places] ===
-  // Chaque catégorie a un secteur proportionnel à son nombre de points (avec un minimum).
-  // Actif : anneaux intérieurs ; coupé : bord extérieur.
-  let sectors = [];
-  const radius = () => Math.min(W * 0.46, H * 0.43);
-  function layout() {
-    const R = radius();
-    const byCat = {};
-    for (const n of nodes.values()) if (!n.parent) (byCat[n.cat] = byCat[n.cat] || []).push(n);
-    const weight = CATS.map((c) => Math.max(3, (byCat[c.key] || []).length + 2));
-    const total = weight.reduce((a, b) => a + b, 0);
-    let a0 = -Math.PI / 2;
-    sectors = CATS.map((c, i) => { const span = (weight[i] / total) * Math.PI * 2; const s = { ...c, a0, span }; a0 += span; return s; });
-    for (const sec of sectors) {
-      const list = (byCat[sec.key] || []).sort((a, b) => a.id.localeCompare(b.id));
-      // Actifs et coupés répartis chacun sur toute la largeur du secteur, sur plusieurs anneaux.
-      for (const group of [list.filter((n) => n.on), list.filter((n) => !n.on)]) {
-        group.forEach((n, i) => {
-          const r = hash(n.id);
-          const a = sec.a0 + sec.span * (0.1 + 0.8 * ((i + 0.5) / group.length)) + (r - 0.5) * sec.span * 0.04;
-          const ring = i % 3;
-          const rad = n.on ? R * (0.3 + 0.13 * ring + 0.05 * r) : R * (0.8 + 0.07 * ring + 0.03 * r);
-          n.tx = W / 2 + Math.cos(a) * rad;
-          n.ty = H / 2 + Math.sin(a) * rad;
-          n.angle = a;
-        });
+  // État actif / coupé de chaque point selon le preset sélectionné.
+  function isOn(owner, p) {
+    if (!owner) return false;
+    const off = new Set(p.pluginSkillsOff);
+    switch (owner.kind) {
+      case 'plugin': return p.plugins.includes(owner.id);
+      case 'pluginItem': return p.plugins.includes(owner.plugin) && !off.has(owner.key);
+      case 'skill': return p.skills.includes(owner.name);
+      case 'mcp': return p.mcp.includes(owner.name);
+      case 'agent': return !p.agentsOff.includes(owner.name);
+      case 'memory': return !p.memoryOff.includes(owner.key);
+      case 'vault': return p.vaults.includes(owner.path);
+      default: return false;
+    }
+  }
+  function applyState() {
+    const p = st && st.presets.find((x) => x.id === st.selected);
+    if (!p || !nodes.length) return;
+    for (const n of nodes) if (!n.hub) n.on = isOn(n.owner, p);
+    // Un dossier (skills perso, agents…) est allumé si au moins un de ses éléments l'est.
+    for (const g of groups.values()) {
+      if (g.anchor && !g.anchor.owner) g.anchor.on = g.nodes.some((n) => n !== g.anchor && n.on);
+      g.on = g.anchor ? g.anchor.on : g.nodes.some((n) => n.on);
+      // Skill d'un plugin actif coupée seule : encore listée par Claude (appel refusé).
+      for (const n of g.nodes) n.listed = n.pluginSkill && !n.on && p.plugins.includes(n.owner.plugin);
+    }
+    // Traits « nourrit » : de Claude vers chaque nuage actif.
+    links = links.filter((l) => l.kind !== 'feed');
+    const hub = byId.get('claude');
+    for (const g of groups.values()) if (g.on && g.anchor) links.push({ kind: 'feed', source: hub, target: g.anchor });
+    alpha = Math.max(alpha, 0.5);
+  }
+
+  // === [forces] ===
+  function tick() {
+    const hub = byId.get('claude');
+    if (!hub) return;
+    // Ressorts des traits.
+    for (const l of links) {
+      const a = l.source, b = l.target;
+      let dx = b.x - a.x, dy = b.y - a.y;
+      const d = Math.hypot(dx, dy) || 0.01;
+      const rest = l.kind === 'feed' ? REST.feed + 9 * Math.sqrt(groups.get(b.group).nodes.length) : REST[l.kind];
+      const f = (d - rest) * STIFF[l.kind] * alpha;
+      dx /= d; dy /= d;
+      const wa = a.hub ? 0 : 0.5, wb = b.hub ? 0 : 0.5;
+      a.vx += dx * f * wa * 2; a.vy += dy * f * wa * 2;
+      b.vx -= dx * f * wb * 2; b.vy -= dy * f * wb * 2;
+    }
+    // Répulsion de voisinage (grille).
+    const cell = 80, grid = new Map();
+    for (const n of nodes) {
+      const key = Math.floor(n.x / cell) + ',' + Math.floor(n.y / cell);
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(n);
+    }
+    for (const n of nodes) {
+      const cx = Math.floor(n.x / cell), cy = Math.floor(n.y / cell);
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+        const list = grid.get((cx + i) + ',' + (cy + j));
+        if (!list) continue;
+        for (const m of list) {
+          if (m === n) continue;
+          let dx = n.x - m.x, dy = n.y - m.y;
+          let d2 = dx * dx + dy * dy;
+          if (d2 > cell * cell) continue;
+          if (d2 < 0.01) { dx = hash(n.id) - 0.5; dy = hash(m.id) - 0.5; d2 = 0.01; }
+          const f = (n.group === m.group ? 160 : 900) / d2 * alpha;
+          n.vx += dx * f; n.vy += dy * f;
+        }
       }
     }
-    // Contenu d'un plugin : en éventail autour de lui, vers l'extérieur.
-    for (const n of nodes.values()) {
-      if (!n.parent) continue;
-      const p = nodes.get(n.parent);
-      if (!p) continue;
-      const fan = Math.min(Math.PI * 0.8, 0.32 * n.siblings);
-      const a = p.angle + (n.siblings > 1 ? (n.sibling / (n.siblings - 1) - 0.5) * fan : 0);
-      const d = R * (0.09 + 0.035 * (n.sibling % 2));
-      n.tx = p.tx + Math.cos(a) * d;
-      n.ty = p.ty + Math.sin(a) * d;
+    // Les nuages s'écartent les uns des autres.
+    const anchors = [...groups.values()].map((g) => g.anchor).filter(Boolean);
+    for (let i = 0; i < anchors.length; i++) for (let j = i + 1; j < anchors.length; j++) {
+      const a = anchors[i], b = anchors[j];
+      const dx = a.x - b.x, dy = a.y - b.y, d2 = Math.max(400, dx * dx + dy * dy);
+      const f = 160000 / d2 * alpha;
+      const d = Math.sqrt(d2);
+      a.vx += dx / d * f * 0.05; a.vy += dy / d * f * 0.05;
+      b.vx -= dx / d * f * 0.05; b.vy -= dy / d * f * 0.05;
     }
+    // Ce qui est coupé est poussé vers une ceinture éloignée ; le reste est doucement tenu au centre.
+    const belt = 560;
+    for (const g of groups.values()) {
+      for (const n of g.nodes) {
+        const d = Math.hypot(n.x, n.y) || 1;
+        if (!g.on) { const f = (belt - d) * 0.004 * alpha; n.vx += n.x / d * f; n.vy += n.y / d * f; }
+        else { n.vx -= n.x * 0.0012 * alpha; n.vy -= n.y * 0.0012 * alpha; }
+      }
+    }
+    for (const n of nodes) {
+      if (n.hub) { n.x = 0; n.y = 0; continue; }
+      if (n === (drag && drag.node)) { n.vx = 0; n.vy = 0; continue; }
+      n.vx *= 0.6; n.vy *= 0.6;
+      n.x += n.vx; n.y += n.vy;
+    }
+    hub.vx = hub.vy = 0;
+    alpha = Math.max(0.004, alpha * 0.985);
   }
 
   // === [dessin] ===
-  // Fil courbe vers le centre (ou vers le plugin parent).
-  function curve(n, target) {
-    const mx = (n.x + target.x) / 2, my = (n.y + target.y) / 2;
-    const dx = target.x - n.x, dy = target.y - n.y;
-    const bend = (hash(n.id + '~') - 0.5) * 0.5;
-    return { x0: n.x, y0: n.y, cx: mx - dy * bend, cy: my + dx * bend, x1: target.x, y1: target.y };
+  const toScreen = (n) => ({ x: n.x * view.k + view.x + W / 2, y: n.y * view.k + view.y + H / 2 });
+  function hull(points) {
+    const p = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+    if (p.length < 3) return p;
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lower = [], upper = [];
+    for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push(q); }
+    for (const q of p.reverse()) { while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
+    return lower.slice(0, -1).concat(upper.slice(0, -1));
   }
-  const at = (c, t) => ({
-    x: (1 - t) * (1 - t) * c.x0 + 2 * (1 - t) * t * c.cx + t * t * c.x1,
-    y: (1 - t) * (1 - t) * c.y0 + 2 * (1 - t) * t * c.cy + t * t * c.y1,
-  });
-  const rgba = (hex, a) => 'rgba(' + parseInt(hex.slice(1, 3), 16) + ',' + parseInt(hex.slice(3, 5), 16) + ',' + parseInt(hex.slice(5, 7), 16) + ',' + a + ')';
+  const radius = (n) => (n.hub ? 13 : n.anchor ? 7.5 : n.file ? 2.4 : 3 + Math.min(5, Math.sqrt(n.degree) * 0.9));
+  const colorOf = (n) => (n.hub ? TEXT : n.on ? CATS[n.cat].color : OFF);
 
-  function frame(now) {
-    const time = (now - t0) / 1000;
-    const core = { x: W / 2, y: H / 2 };
-    ctx.clearRect(0, 0, W, H);
-    const all = [...nodes.values()];
-    // Déplacement doux vers la place visée + léger souffle.
-    for (const n of all) {
-      const k = reduceMotion ? 1 : 0.07;
-      n.bx += (n.tx - n.bx) * k; n.by += (n.ty - n.by) * k;
-      const s = reduceMotion ? 0 : 2.2;
-      const ph = hash(n.id) * 6.28;
-      n.x = n.bx + Math.sin(time * 0.5 + ph) * s;
-      n.y = n.by + Math.cos(time * 0.4 + ph) * s;
+  function draw() {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, W, H);
+    if (!nodes.length) {
+      ctx.fillStyle = MUTED; ctx.font = '14px ' + FONT; ctx.textAlign = 'center';
+      ctx.fillText('Lecture de ce qui est installé…', W / 2, H / 2);
+      return;
     }
-    const loaded = all.filter((n) => n.on).length;
+    const k = view.k;
+    const near = new Set();
+    if (hover) { near.add(hover); for (const l of links) { if (l.source === hover) near.add(l.target); if (l.target === hover) near.add(l.source); } }
+    const dim = (n) => hover && !near.has(n);
 
-    // Secteurs : étiquettes discrètes au bord.
-    const R = radius();
-    ctx.font = '600 10px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    for (const sec of sectors) {
-      const a = sec.a0 + sec.span / 2;
-      ctx.fillStyle = 'rgba(138,138,133,.55)';
-      ctx.fillText(sec.label.toUpperCase(), W / 2 + Math.cos(a) * (R + 22), H / 2 + Math.sin(a) * (R + 22) + 3);
-      // Fine graduation entre deux secteurs.
-      ctx.strokeStyle = 'rgba(255,255,255,.05)';
+    // Nuages : enveloppe arrondie de chaque groupe.
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (const g of groups.values()) {
+      if (g.nodes.length < 2) continue;
+      // Enveloppe écartée du centre du groupe puis lissée (courbes par les milieux) : une forme de nuage.
+      const raw = hull(g.nodes.map(toScreen));
+      const cx = raw.reduce((t, q) => t + q.x, 0) / raw.length, cy = raw.reduce((t, q) => t + q.y, 0) / raw.length;
+      const pad = Math.min(34, Math.max(12, 22 * k));
+      const pts = raw.map((q) => { const d = Math.hypot(q.x - cx, q.y - cy) || 1; return { x: q.x + (q.x - cx) / d * pad, y: q.y + (q.y - cy) / d * pad }; });
+      const col = g.on ? CATS[g.cat].color : OFF;
       ctx.beginPath();
-      ctx.moveTo(W / 2 + Math.cos(sec.a0) * R * 0.95, H / 2 + Math.sin(sec.a0) * R * 0.95);
-      ctx.lineTo(W / 2 + Math.cos(sec.a0) * (R + 8), H / 2 + Math.sin(sec.a0) * (R + 8));
-      ctx.stroke();
-    }
-    // Anneau du bord (là où dérive ce qui est coupé).
-    ctx.strokeStyle = 'rgba(255,255,255,.035)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(W / 2, H / 2, R * 0.88, 0, Math.PI * 2); ctx.stroke();
-
-    // Fils.
-    for (const n of all) {
-      const target = n.parent ? nodes.get(n.parent) : core;
-      if (!target) continue;
-      const col = CAT[n.cat].color;
-      const c = curve(n, target);
-      if (n.on || n.listed) {
-        ctx.strokeStyle = rgba(col, n.on ? (n.parent ? 0.22 : 0.16) : 0.18);
-        ctx.lineWidth = n.parent ? 0.7 : 0.9;
-        ctx.setLineDash(n.listed ? [2, 4] : []);
-        ctx.beginPath(); ctx.moveTo(c.x0, c.y0); ctx.quadraticCurveTo(c.cx, c.cy, c.x1, c.y1); ctx.stroke();
-        ctx.setLineDash([]);
-        if (n.on && !reduceMotion) {
-          // Impulsions qui remontent vers Claude (et redescendent pour un coffre).
-          const speed = 0.22 + hash(n.id + 's') * 0.12;
-          const pulses = n.vault ? [0, 0.5] : [0];
-          for (const off of pulses) {
-            let t = (time * speed + hash(n.id) + off) % 1;
-            if (n.vault && off) t = 1 - t;
-            const p = at(c, t);
-            const fade = Math.sin(Math.PI * t);
-            ctx.fillStyle = rgba(col, 0.85 * fade);
-            ctx.beginPath(); ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-      } else if (!n.parent) {
-        // Coupé : petit bout de fil arraché, tourné vers le centre.
-        const dx = core.x - n.x, dy = core.y - n.y, d = Math.hypot(dx, dy) || 1;
-        ctx.strokeStyle = 'rgba(255,255,255,.07)';
-        ctx.lineWidth = 0.8;
-        ctx.beginPath(); ctx.moveTo(n.x + dx / d * 6, n.y + dy / d * 6); ctx.lineTo(n.x + dx / d * 16, n.y + dy / d * 16); ctx.stroke();
-      }
-    }
-
-    // Noyau : grossit un peu avec ce qui est chargé.
-    const coreR = 10 + Math.min(16, Math.sqrt(loaded) * 1.6);
-    const glow = ctx.createRadialGradient(core.x, core.y, 0, core.x, core.y, coreR * 4);
-    glow.addColorStop(0, 'rgba(124,227,139,.20)');
-    glow.addColorStop(1, 'rgba(124,227,139,0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath(); ctx.arc(core.x, core.y, coreR * 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#0a0a0a';
-    ctx.strokeStyle = 'rgba(233,233,230,.7)';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(core.x, core.y, coreR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#e9e9e6';
-    ctx.font = '500 11px Inter, system-ui, sans-serif';
-    ctx.fillText('claude', core.x, core.y + 4);
-
-    // Points, puis étiquettes sans chevauchement (le point survolé passe en premier).
-    const placed = [];
-    const labels = [];
-    for (const n of all) {
-      const col = CAT[n.cat].color;
-      const r = n.parent ? 2.2 : 3.4;
-      if (n.on) {
-        ctx.fillStyle = rgba(col, 0.18);
-        ctx.beginPath(); ctx.arc(n.x, n.y, r * 2.6, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = col;
+      if (pts.length < 3) {
+        const a = pts[0], b = pts[pts.length - 1];
+        ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.hypot(a.x - b.x, a.y - b.y) / 2 + pad, pad * 1.3, Math.atan2(b.y - a.y, b.x - a.x), 0, Math.PI * 2);
       } else {
-        ctx.fillStyle = rgba(col, n.listed ? 0.4 : 0.22);
+        const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        const m0 = mid(pts[pts.length - 1], pts[0]);
+        ctx.moveTo(m0.x, m0.y);
+        pts.forEach((q, i) => { const m = mid(q, pts[(i + 1) % pts.length]); ctx.quadraticCurveTo(q.x, q.y, m.x, m.y); });
       }
-      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2); ctx.fill();
-      if (n === hover) {
-        ctx.strokeStyle = '#e9e9e6'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(n.x, n.y, r + 4, 0, Math.PI * 2); ctx.stroke();
+      ctx.closePath();
+      ctx.fillStyle = rgba(col, g.on ? 0.1 : 0.05);
+      ctx.strokeStyle = rgba(col, g.on ? 0.1 : 0.05);
+      ctx.lineWidth = Math.min(22, Math.max(10, 18 * k));
+      ctx.stroke(); ctx.fill();
+    }
+
+    // Traits.
+    for (const l of links) {
+      if (l.kind === 'vaultSoft') continue; // sert seulement à tenir les notes liées dans leur nuage
+      const a = toScreen(l.source), b = toScreen(l.target);
+      const lit = hover && (l.source === hover || l.target === hover);
+      const faded = hover && !lit;
+      ctx.setLineDash(l.kind === 'mention' ? [3, 4] : []);
+      if (l.kind === 'feed') { ctx.strokeStyle = rgba(TEXT, faded ? 0.05 : 0.22); ctx.lineWidth = 1.3; }
+      else if (l.kind === 'mention') { ctx.strokeStyle = rgba(l.target.on ? CATS[l.target.cat].color : OFF, faded ? 0.08 : lit ? 0.9 : 0.4); ctx.lineWidth = 1; }
+      else if (l.kind === 'note') { ctx.strokeStyle = rgba(l.source.on ? CATS.vaults.color : OFF, faded ? 0.06 : lit ? 0.9 : 0.35); ctx.lineWidth = 0.9; }
+      else { ctx.strokeStyle = rgba(TEXT, faded ? 0.03 : lit ? 0.6 : (l.target.on ? 0.16 : 0.07)); ctx.lineWidth = 0.8; }
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Points.
+    for (const n of nodes) {
+      const p = toScreen(n);
+      if (p.x < -40 || p.y < -40 || p.x > W + 40 || p.y > H + 40) continue;
+      const r = radius(n) * Math.max(0.7, Math.min(1.6, k));
+      ctx.globalAlpha = dim(n) ? 0.25 : 1;
+      if (n.hub) {
+        ctx.fillStyle = BG; ctx.strokeStyle = TEXT; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = TEXT; ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.42, 0, Math.PI * 2); ctx.fill();
+      } else if (n.anchor) {
+        ctx.fillStyle = BG; ctx.strokeStyle = colorOf(n); ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (n.on) { ctx.fillStyle = colorOf(n); ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.45, 0, Math.PI * 2); ctx.fill(); }
+      } else if (n.listed) {
+        ctx.strokeStyle = CATS[n.cat].color; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        ctx.fillStyle = colorOf(n);
+        if (n.file) ctx.globalAlpha *= 0.7;
+        ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
       }
-      if ((n.on && !n.parent) || n === hover) labels.push(n);
+      if (n === hover) { ctx.strokeStyle = TEXT; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2); ctx.stroke(); }
+      ctx.globalAlpha = 1;
     }
-    ctx.font = '10.5px ui-monospace, "JetBrains Mono", Consolas, monospace';
-    labels.sort((a, b) => (b === hover) - (a === hover));
-    for (const n of labels) {
-      const label = n.label.length > 26 ? n.label.slice(0, 25) + '…' : n.label;
-      const left = n.x < W / 2;
-      const tw = ctx.measureText(label).width;
-      const box = { x: left ? n.x - 9 - tw : n.x + 9, y: n.y - 7, w: tw, h: 13 };
-      if (n !== hover && placed.some((b) => box.x < b.x + b.w + 4 && b.x < box.x + box.w + 4 && box.y < b.y + b.h && b.y < box.y + box.h)) continue;
-      placed.push(box);
-      if (n === hover) { ctx.fillStyle = 'rgba(5,5,5,.85)'; ctx.fillRect(box.x - 3, box.y - 1, box.w + 6, box.h + 2); }
-      ctx.fillStyle = n.on ? 'rgba(233,233,230,.8)' : 'rgba(138,138,133,.95)';
-      ctx.textAlign = left ? 'right' : 'left';
-      ctx.fillText(label, n.x + (left ? -9 : 9), n.y + 3.5);
+
+    // Étiquettes sous les points : nuages et Claude toujours, le reste selon le zoom (comme Obsidian).
+    const boxes = [];
+    const order = nodes.filter((n) => n.hub || n.anchor || near.has(n) || k > 1.05)
+      .sort((a, b) => (near.has(b) - near.has(a)) || (!!b.hub - !!a.hub) || (!!b.anchor - !!a.anchor));
+    for (const n of order) {
+      const p = toScreen(n);
+      if (p.x < -60 || p.y < -20 || p.x > W + 60 || p.y > H + 20) continue;
+      const big = n.hub || n.anchor;
+      ctx.font = (big ? '600 13px ' : '12px ') + FONT;
+      const text = n.label.length > 34 ? n.label.slice(0, 33) + '…' : n.label;
+      const w = ctx.measureText(text).width;
+      const y = p.y + radius(n) * Math.max(0.7, Math.min(1.6, k)) + 13;
+      const box = { x: p.x - w / 2, y: y - 11, w, h: 14 };
+      if (!near.has(n) && boxes.some((b) => box.x < b.x + b.w + 6 && b.x < box.x + box.w + 6 && box.y < b.y + b.h && b.y < box.y + box.h)) continue;
+      boxes.push(box);
+      const fade = big || near.has(n) ? 1 : Math.min(1, (k - 1.05) * 3);
+      ctx.globalAlpha = dim(n) ? 0.3 : fade;
+      ctx.fillStyle = n.on || n.hub ? TEXT : MUTED;
+      ctx.textAlign = 'center';
+      ctx.fillText(text, p.x, y);
+      ctx.globalAlpha = 1;
     }
-    ctx.textAlign = 'center';
-    if (running) raf = requestAnimationFrame(frame);
   }
 
-  // === [interaction] ===
-  function pick(e) {
-    const b = canvas.getBoundingClientRect();
-    const x = e.clientX - b.left, y = e.clientY - b.top;
-    let best = null, bd = 12;
-    for (const n of nodes.values()) {
-      const d = Math.hypot(n.x - x, n.y - y);
+  function loop() {
+    if (!running) return;
+    if (alpha > 0.005 || drag) for (let i = 0; i < (reduceMotion ? 4 : 1); i++) tick();
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+
+  // === [vue : zoom, déplacement, recentrage] ===
+  function fit() {
+    if (!W || !nodes.length) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const n of nodes) { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y); x1 = Math.max(x1, n.x); y1 = Math.max(y1, n.y); }
+    const k = Math.min(2, Math.max(0.15, Math.min((W - 80) / (x1 - x0 || 1), (H - 110) / (y1 - y0 || 1))));
+    view = { k, x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k - 10 };
+    fitted = true;
+  }
+  function pick(mx, my) {
+    let best = null, bd = 14;
+    for (const n of nodes) {
+      const p = toScreen(n);
+      const d = Math.hypot(p.x - mx, p.y - my) - radius(n) * Math.max(0.7, Math.min(1.6, view.k));
       if (d < bd) { bd = d; best = n; }
     }
-    return { node: best, x, y };
-  }
-  function showTip(n, x, y) {
-    if (!n) { tip.hidden = true; return; }
-    const state = n.on ? 'chargé par Claude' : n.listed ? 'listé mais bloqué (coupe le plugin pour le retirer)' : n.locked ? 'ignoré : son plugin est coupé' : 'ignoré';
-    const action = n.locked ? '' : n.on ? 'Clic : couper' : 'Clic : activer';
-    tip.replaceChildren(View.el('b', {}, n.label), n.desc ? View.el('span', {}, n.desc) : null,
-      View.el('i', {}, CAT[n.cat].label + ' · ' + state + (action ? ' · ' + action : '')));
-    tip.hidden = false;
-    const left = Math.min(x + 14, W - 290);
-    tip.style.left = Math.max(8, left) + 'px';
-    tip.style.top = Math.min(y + 14, H - 90) + 'px';
+    return best;
   }
 
-  function resize() {
-    const b = canvas.parentElement.getBoundingClientRect();
-    dpr = window.devicePixelRatio || 1;
-    W = b.width; H = b.height;
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    layout();
+  // === [infobulle et clic] ===
+  function describe(n) {
+    if (n.hub) return { title: 'Claude', desc: 'Tout ce qui lui est rattaché est chargé au démarrage.', state: '' };
+    const cat = CATS[n.cat].label;
+    let state = n.on ? 'Chargé par Claude.' : n.listed ? 'Listé mais bloqué : coupe le plugin pour qu\'il disparaisse.' : 'Ignoré.';
+    let action = n.on ? 'Clic pour couper.' : 'Clic pour activer.';
+    if (n.note) { state = n.on ? 'Note d\'un coffre ouvert à Claude.' : 'Note d\'un coffre fermé.'; action = n.on ? 'Clic pour fermer le coffre.' : 'Clic pour ouvrir le coffre.'; }
+    if (n.file) action = n.on ? 'Clic pour couper la skill.' : 'Clic pour activer la skill.';
+    if (n.anchor && !n.owner) action = n.on ? 'Clic pour tout couper.' : 'Clic pour tout activer.';
+    if (n.owner && n.owner.kind === 'pluginItem' && !st.presets.find((x) => x.id === st.selected).plugins.includes(n.owner.plugin)) { action = 'Active d\'abord le plugin.'; }
+    const extra = n.truncated ? ' Seules les ' + n.truncated + ' premières notes sont montrées.' : '';
+    return { title: n.label, desc: (n.desc || '') + extra, state: cat + '. ' + state + ' ' + action };
+  }
+  function showTip(n, mx, my) {
+    if (!n) { tip.hidden = true; return; }
+    const d = describe(n);
+    tip.replaceChildren(View.el('b', {}, d.title), d.desc ? View.el('span', {}, d.desc) : null, d.state ? View.el('em', {}, d.state) : null);
+    tip.hidden = false;
+    tip.style.left = Math.max(8, Math.min(mx + 16, W - 310)) + 'px';
+    tip.style.top = Math.max(8, Math.min(my + 16, H - tip.offsetHeight - 8)) + 'px';
+  }
+  function activate(n) {
+    if (n.hub) return;
+    const p = st.presets.find((x) => x.id === st.selected);
+    if (n.anchor && !n.owner) { if (BULK[n.id]) h.bulk(BULK[n.id], !n.on); return; }
+    const o = n.owner;
+    switch (o.kind) {
+      case 'plugin': return h.toggle('plugins', o.id, !n.on);
+      case 'pluginItem': if (!p.plugins.includes(o.plugin)) return; return h.toggle('pluginSkillsOff', o.key, n.on);
+      case 'skill': return h.toggle('skills', o.name, !n.on);
+      case 'mcp': return h.toggle('mcp', o.name, !n.on);
+      case 'agent': return h.toggle('agentsOff', o.name, n.on);
+      case 'memory': return h.toggle('memoryOff', o.key, n.on);
+      case 'vault': return h.toggle('vaults', o.path, !n.on);
+      default: return undefined;
+    }
   }
 
   function mount() {
@@ -271,50 +361,61 @@ const MapView = (() => {
     ctx = canvas.getContext('2d');
     tip = document.getElementById('mapTip');
     legend = document.getElementById('mapLegend');
-    new ResizeObserver(() => { if (running) resize(); }).observe(canvas.parentElement);
-    canvas.addEventListener('mousemove', (e) => {
-      const { node, x, y } = pick(e);
-      hover = node;
-      canvas.style.cursor = node && !node.locked ? 'pointer' : 'default';
-      showTip(node, x, y);
+    legend.replaceChildren(...Object.values(CATS).map((c) => View.el('span', { style: '--c:' + c.color }, View.el('i'), c.label)),
+      View.el('span', { style: '--c:' + OFF }, View.el('i'), 'Coupé'));
+    document.getElementById('mapFit').addEventListener('click', fit);
+    new ResizeObserver(() => resize()).observe(canvas.parentElement);
+    const local = (e) => { const b = canvas.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const m = local(e);
+      const k = Math.min(5, Math.max(0.12, view.k * Math.exp(-e.deltaY * 0.0015)));
+      const wx = (m.x - W / 2 - view.x) / view.k, wy = (m.y - H / 2 - view.y) / view.k;
+      view.k = k; view.x = m.x - W / 2 - wx * k; view.y = m.y - H / 2 - wy * k;
+    }, { passive: false });
+    canvas.addEventListener('pointerdown', (e) => {
+      const m = local(e);
+      const n = pick(m.x, m.y);
+      drag = { node: n && !n.hub ? n : null, sx: m.x, sy: m.y, vx: view.x, vy: view.y, moved: false };
+      canvas.setPointerCapture(e.pointerId);
     });
-    canvas.addEventListener('mouseleave', () => { hover = null; tip.hidden = true; });
-    canvas.addEventListener('click', (e) => {
-      const { node, x, y } = pick(e);
-      if (!node || node.locked) return;
-      node.toggle(!node.on);
-      const fresh = nodes.get(node.id);
-      if (fresh) showTip(fresh, x, y);
+    canvas.addEventListener('pointermove', (e) => {
+      const m = local(e);
+      if (drag) {
+        if (Math.hypot(m.x - drag.sx, m.y - drag.sy) > 4) drag.moved = true;
+        if (!drag.moved) return;
+        if (drag.node) { drag.node.x = (m.x - W / 2 - view.x) / view.k; drag.node.y = (m.y - H / 2 - view.y) / view.k; alpha = Math.max(alpha, 0.3); }
+        else { view.x = drag.vx + m.x - drag.sx; view.y = drag.vy + m.y - drag.sy; }
+        tip.hidden = true;
+        return;
+      }
+      hover = pick(m.x, m.y);
+      canvas.style.cursor = hover ? 'pointer' : 'grab';
+      showTip(hover, m.x, m.y);
     });
+    canvas.addEventListener('pointerup', (e) => {
+      const m = local(e);
+      const d = drag; drag = null;
+      if (d && !d.moved) { const n = pick(m.x, m.y); if (n) { activate(n); hover = byId.get(n.id) || null; showTip(hover, m.x, m.y); } }
+    });
+    canvas.addEventListener('pointerleave', () => { if (!drag) { hover = null; tip.hidden = true; } });
+  }
+  function resize() {
+    if (!canvas) return;
+    const b = canvas.parentElement.getBoundingClientRect();
+    if (!b.width) return;
+    dpr = window.devicePixelRatio || 1;
+    W = b.width; H = b.height;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!fitted) fit();
   }
 
   // === [entrées] ===
-  function update(state, handlers) {
-    st = state; h = handlers;
-    mount();
-    const next = new Map();
-    for (const n of build(state, handlers)) {
-      const old = nodes.get(n.id);
-      // Nouveau point : part du centre.
-      next.set(n.id, { ...n, bx: old ? old.bx : W / 2, by: old ? old.by : H / 2, x: old ? old.x : W / 2, y: old ? old.y : H / 2 });
-    }
-    nodes = next;
-    if (hover) hover = nodes.get(hover.id) || null;
-    if (W) layout();
-    const all = [...nodes.values()];
-    const on = all.filter((n) => n.on).length;
-    legend.replaceChildren(
-      View.el('div', { class: 'big' }, String(on)),
-      View.el('div', {}, 'points allumés sur ' + all.length + ' (contenu des plugins compris)'),
-      View.el('div', { class: 'cats' }, CATS.map((c) => View.el('span', { style: '--c:' + c.color }, View.el('i'), c.label))));
-  }
-  function start() {
-    mount();
-    if (running) return;
-    running = true;
-    requestAnimationFrame(() => { resize(); if (st) update(st, h); raf = requestAnimationFrame(frame); });
-  }
+  function update(state, handlers) { st = state; h = handlers; mount(); applyState(); }
+  function start() { mount(); if (running) return; running = true; requestAnimationFrame(() => { resize(); fit(); loop(); }); }
   function stop() { running = false; cancelAnimationFrame(raf); if (tip) tip.hidden = true; }
+  function reset() { nodes = []; byId = new Map(); links = []; groups = new Map(); fitted = false; }
 
-  return { update, start, stop };
+  return { update, start, stop, setGraph, reset };
 })();

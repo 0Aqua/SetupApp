@@ -24,14 +24,16 @@ const View = (() => {
   const plural = (n, one, many) => n + ' ' + (n > 1 ? many : one);
   const COLORS = ['vert', 'bleu', 'violet', 'orange', 'rose', 'gris'];
 
-  function sw(on, onChange, label, disabled) {
-    return el('span', { class: 'switch' },
-      el('input', { type: 'checkbox', role: 'switch', 'aria-label': label, checked: on, disabled, onchange: (e) => onChange(e.target.checked) }),
-      el('span', { class: 'track' }));
+  // Pastille de la couleur de la catégorie : le même point que sur la carte. Toute la ligne est cliquable.
+  function pip(on, onChange, label, disabled) {
+    return el('span', { class: 'pip' },
+      el('input', { type: 'checkbox', 'aria-label': label, checked: on, disabled, onchange: (e) => onChange(e.target.checked) }),
+      el('i'));
   }
 
-  function row(on, onChange, name, desc, tags, disabled) {
-    return el('div', { class: 'item' + (on && !disabled ? '' : ' off') }, sw(on, onChange, name, disabled),
+  function row(on, onChange, name, desc, tags, disabled, cat) {
+    const click = (e) => { if (disabled || e.target.tagName === 'INPUT') return; onChange(!on); };
+    return el('div', { class: 'item' + (on && !disabled ? '' : ' off') + (disabled ? ' locked' : '') + (cat ? ' cat-' + cat : ''), onclick: click }, pip(on, onChange, name, disabled),
       el('div', { class: 'txt' },
         el('div', { class: 'name' }, name, ...(tags || []).map((t) => (typeof t === 'string' ? el('span', { class: 'tag' }, t) : t))),
         desc ? el('div', { class: 'desc', title: desc }, desc) : null));
@@ -95,6 +97,7 @@ const View = (() => {
   };
   const MCP_SCOPE = { user: 'perso', local: 'local', project: '.mcp.json', desktop: 'Claude Desktop' };
 
+  const GROUP_CAT = { plugins: 'plugins', mcp: 'mcp', userSkills: 'skills', projectSkills: 'skills', syncedSkills: 'skills', builtinSkills: 'skills', agents: 'agents', memory: 'memory', vaults: 'vaults' };
   const LIMIT = 6;
   function group(key, onCount, total, rows, h, emptyText, st, footer) {
     const [title, explain] = GROUPS[key];
@@ -102,14 +105,14 @@ const View = (() => {
     const fold = st && key !== 'plugins' && !st.search && !st.expanded[key] && rows.length > LIMIT + 1;
     const hidden = fold ? rows.length - LIMIT : 0;
     if (fold) rows = rows.slice(0, LIMIT);
-    return el('section', { class: 'group' },
-      el('div', { class: 'group-head' }, el('h3', {}, title), el('span', { class: 'count' }, onCount + ' / ' + total)),
+    return el('section', { class: 'group cat-' + GROUP_CAT[key] },
+      el('div', { class: 'group-head' }, el('h3', {}, title), el('span', { class: 'count', title: onCount + ' actifs sur ' + total }, onCount + ' sur ' + total)),
       el('p', { class: 'explain' }, explain),
       total ? el('div', { class: 'bulk' },
         el('button', { class: 'link', onclick: () => h.bulk(key, true) }, 'Tout activer'),
         el('button', { class: 'link', onclick: () => h.bulk(key, false) }, 'Tout couper')) : null,
       rows.length ? rows : el('p', { class: 'empty' }, total ? 'Rien ne correspond au filtre.' : emptyText),
-      hidden ? el('button', { class: 'link more', onclick: () => h.expand(key) }, '+ ' + hidden + ' autres') : null,
+      hidden ? el('button', { class: 'link more', onclick: () => h.expand(key) }, 'Afficher les ' + hidden + ' autres') : null,
       footer || null);
   }
 
@@ -132,39 +135,39 @@ const View = (() => {
     for (const pl of inv.plugins) {
       const on = p.plugins.includes(pl.id);
       const parts = [
-        ...pl.skills.map((s) => ({ key: s.fullName, name: s.fullName, desc: s.description, tags: s.command ? ['commande'] : [], skill: true })),
-        ...(pl.agents || []).map((a) => ({ key: 'agent:' + a.name, name: a.name, desc: a.description, tags: ['agent'] })),
-        ...(pl.mcp || []).map((m) => ({ key: 'mcp:' + m.fullName, name: m.name, desc: '', tags: ['serveur MCP'] })),
+        ...pl.skills.map((s) => ({ key: s.fullName, name: s.fullName, desc: s.description, tags: s.command ? ['commande'] : [], skill: true, cat: 'skills' })),
+        ...(pl.agents || []).map((a) => ({ key: 'agent:' + a.name, name: a.name, desc: a.description, tags: ['agent'], cat: 'agents' })),
+        ...(pl.mcp || []).map((m) => ({ key: 'mcp:' + m.fullName, name: m.name, desc: '', tags: ['serveur MCP'], cat: 'mcp' })),
       ];
       const subs = parts.filter((s) => match(s.name, s.desc) && keep(on && !off.has(s.key)));
       if (!(match(pl.id, pl.description) && keep(on)) && !subs.length) continue;
       const tags = [];
       if (pl.skills.length) tags.push(plural(pl.skills.length, 'skill', 'skills'));
       if (pl.source) tags.push(pl.source);
-      pluginRows.push(row(on, (v) => h.toggle('plugins', pl.id, v), pl.id, pl.description, tags));
+      pluginRows.push(row(on, (v) => h.toggle('plugins', pl.id, v), pl.name || pl.id, pl.description, tags, false, 'plugins'));
       if (parts.length) {
         pluginRows.push(el('div', { class: 'sub' }, (subs.length ? subs : parts).map((s) => {
           const t = s.tags.slice();
           // Seule limite de Claude Code : une skill coupée dans un plugin actif reste listée (son appel est refusé).
           if (s.skill && on && off.has(s.key)) t.push(el('span', { class: 'tag warn', title: 'Claude voit encore son nom mais ne peut plus l\'ouvrir. Coupe le plugin pour qu\'elle disparaisse.' }, 'reste listée'));
-          return row(on && !off.has(s.key), (v) => h.toggle('pluginSkillsOff', s.key, !v), s.name, s.desc, t, !on);
+          return row(on && !off.has(s.key), (v) => h.toggle('pluginSkillsOff', s.key, !v), s.name, s.desc, t, !on, s.cat);
         })));
       }
     }
     const skillRows = (list) => list.filter((s) => match(s.name, s.description) && keep(p.skills.includes(s.name)))
-      .map((s) => row(p.skills.includes(s.name), (v) => h.toggle('skills', s.name, v), s.name, s.description, s.title && s.title !== s.name ? [s.title] : []));
+      .map((s) => row(p.skills.includes(s.name), (v) => h.toggle('skills', s.name, v), s.name, s.description, s.title && s.title !== s.name ? [s.title] : [], false, 'skills'));
     const mcpRows = inv.mcp.filter((m) => match(m.name) && keep(p.mcp.includes(m.name)))
-      .map((m) => row(p.mcp.includes(m.name), (v) => h.toggle('mcp', m.name, v), m.name, '', [MCP_SCOPE[m.scope]]));
+      .map((m) => row(p.mcp.includes(m.name), (v) => h.toggle('mcp', m.name, v), m.name, '', [MCP_SCOPE[m.scope]], false, 'mcp'));
     const agentRows = inv.agents.filter((a) => match(a.name, a.description) && keep(!p.agentsOff.includes(a.name)))
-      .map((a) => row(!p.agentsOff.includes(a.name), (v) => h.toggle('agentsOff', a.name, !v), a.name, a.description, [a.scope]));
+      .map((a) => row(!p.agentsOff.includes(a.name), (v) => h.toggle('agentsOff', a.name, !v), a.name, a.description, [a.scope], false, 'agents'));
     const memRows = inv.memory.filter((m) => match(m.rel, m.description) && keep(!p.memoryOff.includes(m.key)))
-      .map((m) => row(!p.memoryOff.includes(m.key), (v) => h.toggle('memoryOff', m.key, !v), m.rel, m.description, [m.scope]));
+      .map((m) => row(!p.memoryOff.includes(m.key), (v) => h.toggle('memoryOff', m.key, !v), m.rel, m.description, [m.scope], false, 'memory'));
     const countIn = (list, key, sel) => list.filter((x) => sel.includes(x[key])).length;
     const countOut = (list, key, sel) => list.filter((x) => !sel.includes(x[key])).length;
     // Coffres : ceux d'Obsidian + ceux ajoutés à la main dans ce preset.
     const vaults = vaultList(inv, p);
     const vaultRows = vaults.filter((v) => match(v.name, v.path) && keep(p.vaults.includes(v.path)))
-      .map((v) => row(p.vaults.includes(v.path), (val) => h.toggle('vaults', v.path, val), v.name, v.path, v.manual ? ['ajouté à la main'] : []));
+      .map((v) => row(p.vaults.includes(v.path), (val) => h.toggle('vaults', v.path, val), v.name, v.path, v.manual ? ['ajouté à la main'] : [], false, 'vaults'));
     const addVault = el('form', { class: 'row add-vault', onsubmit: (e) => { e.preventDefault(); h.addVault(e.target.elements.dir.value); } },
       el('input', { type: 'text', name: 'dir', placeholder: 'Chemin d\'un autre coffre', spellcheck: 'false', 'aria-label': 'Chemin du coffre' }),
       el('button', { class: 'btn', type: 'submit' }, 'Ajouter'));
@@ -181,7 +184,7 @@ const View = (() => {
               el('button', { class: 'btn', onclick: h.autoCheck }, 'Activer ce qui correspond')))),
         el('p', { class: 'hint' }, 'Les fichiers servent à te conseiller ce preset quand tu ouvres un projet. Les mots-clés activent d\'un coup tout ce dont le nom ou la description en parle.')),
       el('div', { class: 'toolbar' },
-        el('input', { type: 'search', class: 'search', placeholder: 'Filtrer', value: st.search, oninput: (e) => h.search(e.target.value) }),
+        el('input', { type: 'search', class: 'search', placeholder: 'Filtrer par nom ou description', value: st.search, oninput: (e) => h.search(e.target.value) }),
         el('div', { class: 'chips', role: 'radiogroup' }, [['all', 'Tout'], ['on', 'Actifs'], ['off', 'Coupés']].map(([k, l]) =>
           el('button', { class: 'chip' + (st.filter === k ? ' selected' : ''), onclick: () => h.filter(k) }, l)))),
       el('div', { class: 'groups' },
@@ -204,52 +207,51 @@ const View = (() => {
   function apply(st, h) {
     const box = document.getElementById('applyPanel');
     const p = st.presets.find((x) => x.id === st.selected);
-    if (!st.project) { box.replaceChildren(el('div', { class: 'label' }, 'Appliquer'), el('p', { class: 'muted' }, 'Choisis un projet à gauche pour voir ce que le preset va changer.')); return; }
+    if (!st.project) { box.replaceChildren(el('section', {}, el('h3', {}, 'Appliquer'), el('p', { class: 'muted' }, 'Choisis un projet à gauche pour voir ce que le preset va changer.'))); return; }
     const status = st.data.status;
     const sug = st.data.suggestions.map((s) => ({ ...s, preset: st.presets.find((x) => x.id === s.id) })).find((s) => s.preset);
     const pv = st.preview;
     const sections = [];
 
-    const top = [el('div', { class: 'label' }, 'Projet'),
+    const top = [el('h3', {}, baseName(st.project)),
       el('div', { class: 'current' },
-        status ? el('span', {}, baseName(st.project) + ' · ', el('b', {}, status.presetName)) : el('span', { class: 'muted' }, baseName(st.project) + ' · aucun preset'),
+        status ? el('span', {}, 'Preset en place : ', el('b', {}, status.presetName)) : el('span', { class: 'muted' }, 'Aucun preset en place.'),
         status ? el('button', { class: 'btn small danger', onclick: h.clear }, 'Retirer') : null)];
     if (sug && (!status || status.preset !== sug.id) && sug.id !== st.selected) {
-      top.push(el('div', { class: 'suggest' }, el('span', {}, 'Ressemble à ', el('b', {}, sug.preset.name), ' (', sug.hits.join(', '), ').'),
-        el('button', { class: 'btn small', onclick: () => h.selectPreset(sug.id) }, 'Choisir ce preset')));
+      top.push(el('div', { class: 'suggest' }, el('span', {}, 'Ce projet ressemble à ', el('b', {}, sug.preset.name), ' (', sug.hits.join(', '), ').'),
+        el('button', { class: 'btn small', onclick: () => h.selectPreset(sug.id) }, 'Choisir ' + sug.preset.name)));
     }
     sections.push(top);
 
     if (p && pv) {
       const n = (side) => CATS.reduce((t, [k]) => t + pv.summary[side][k].length, 0);
       const allOff = CATS.flatMap(([k]) => pv.summary.off[k]);
-      sections.push([el('div', { class: 'label' }, 'Ce que Claude charge'),
-        el('div', { class: 'summary' },
-          el('div', { class: 'stat on' }, el('div', { class: 'big' }, String(n('on'))), el('div', { class: 'lbl' }, 'chargés')),
-          el('div', { class: 'stat off' }, el('div', { class: 'big' }, String(n('off'))), el('div', { class: 'lbl' }, 'ignorés'))),
-        el('div', { class: 'breakdown' }, CATS.flatMap(([k, label]) => [el('span', {}, label),
-          el('span', { class: 'on' }, String(pv.summary.on[k].length)), el('span', { class: 'off' }, String(pv.summary.off[k].length))]),
-        pv.summary.on.vaults.length ? [el('span', {}, 'Coffres ouverts'), el('span', { class: 'on' }, String(pv.summary.on.vaults.length)), el('span', {})] : null),
-        allOff.length ? el('details', { class: 'details-list' }, el('summary', {}, 'Voir ce qui est ignoré'),
+      const vaults = pv.summary.on.vaults.length;
+      sections.push([el('h3', {}, 'Ce que Claude chargera'),
+        el('p', { class: 'sentence' }, 'Avec ', el('b', {}, p.name), ', Claude charge ', el('b', {}, String(n('on'))), ' éléments et en ignore ', el('b', {}, String(n('off'))),
+          vaults ? ['. Il peut aussi lire ', el('b', {}, String(vaults)), vaults > 1 ? ' coffres.' : ' coffre.'] : '.'),
+        el('div', { class: 'breakdown' }, CATS.flatMap(([k, label]) => [el('span', { class: 'dot cat-' + k, style: 'background: var(--c)' }), el('span', {}, label),
+          el('span', { class: 'n' }, pv.summary.on[k].length + ' sur ' + (pv.summary.on[k].length + pv.summary.off[k].length))])),
+        allOff.length ? el('details', { class: 'details-list' }, el('summary', {}, 'Voir ce qui sera ignoré'),
           el('ul', {}, allOff.map((x) => el('li', {}, x)))) : null,
         pv.warnings.map((w) => el('div', { class: 'warn' }, w))]);
     }
     const mode = (value, title, text) => el('label', { class: 'mode' },
       el('input', { type: 'radio', name: 'mode', value, checked: st.mode === value, onchange: () => h.mode(value) }),
       el('div', {}, el('b', {}, title), el('span', {}, text)));
-    const go = [el('div', { class: 'label' }, 'Appliquer'), el('div', { class: 'modes' },
-      mode('local', 'Ce projet, pour moi', '.claude/settings.local.json, rien n\'est partagé.'),
-      mode('shared', 'Ce projet, partagé', '.claude/settings.json, à committer.'),
-      mode('session', 'Une seule session', 'Ne touche à rien : ouvre un terminal Claude.')),
+    const go = [el('h3', {}, 'Appliquer'), el('div', { class: 'modes' },
+      mode('local', 'Pour moi, dans ce projet', 'Écrit .claude/settings.local.json. Rien n\'est partagé.'),
+      mode('shared', 'Pour toute l\'équipe', 'Écrit .claude/settings.json, à committer.'),
+      mode('session', 'Pour une seule session', 'Ne touche à rien et ouvre un terminal Claude.')),
     el('button', { class: 'btn primary big', disabled: !p || st.busy, onclick: h.go },
-      st.mode === 'session' ? 'Lancer Claude avec ce preset' : 'Appliquer à ' + baseName(st.project))];
+      st.mode === 'session' ? 'Lancer Claude avec ' + (p ? p.name : 'ce preset') : 'Appliquer à ' + baseName(st.project))];
     if (st.result) {
       go.push(el('div', { class: 'result' }, st.result.text,
         st.result.command ? el('div', { class: 'cmd' }, el('code', {}, st.result.command), el('button', { class: 'btn small', onclick: () => h.copy(st.result.command) }, 'Copier')) : null));
     }
     sections.push(go);
     if (pv && st.mode !== 'session') {
-      sections.push([el('details', { class: 'json details-list' }, el('summary', {}, 'Fichier ' + pv.file + ' obtenu'),
+      sections.push([el('details', { class: 'json details-list' }, el('summary', {}, 'Voir le fichier ' + pv.file + ' obtenu'),
         el('pre', {}, JSON.stringify(pv.after, null, 2)))]);
     }
     box.replaceChildren(...sections.map((s) => el('section', {}, s)));

@@ -68,7 +68,7 @@ function listCommands(dir) {
   return entries.filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => {
     const name = e.name.slice(0, -3);
     const head = readSkillHeader(path.join(dir, e.name), name) || {};
-    return { name, title: name, description: head.description || '', command: true };
+    return { name, title: name, description: head.description || '', command: true, file: path.join(dir, e.name) };
   });
 }
 
@@ -79,7 +79,7 @@ function listAgents(dir, prefix) {
   return entries.filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => {
     const head = readSkillHeader(path.join(dir, e.name), e.name.slice(0, -3)) || {};
     const name = head.name || e.name.slice(0, -3);
-    return { name: prefix ? prefix + ':' + name : name, description: head.description || '' };
+    return { name: prefix ? prefix + ':' + name : name, description: head.description || '', file: path.join(dir, e.name) };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -114,7 +114,7 @@ function listSkills(skillsDir) {
     if (!e.isDirectory() || e.name.startsWith('.')) continue;
     const head = readSkillHeader(path.join(skillsDir, e.name, 'SKILL.md'), e.name);
     // Claude Code nomme une skill par son dossier (vérifié en vrai) ; l'en-tête sert seulement d'affichage.
-    if (head) out.push({ name: e.name, title: head.name, description: head.description });
+    if (head) out.push({ name: e.name, title: head.name, description: head.description, dir: path.join(skillsDir, e.name) });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -137,6 +137,7 @@ function listPlugins() {
       version: inst && inst.version,
       description: meta.description || '',
       enabledByUser: enabled[id] !== false,
+      root,
       ...pluginParts(root, short),
     });
   }
@@ -154,7 +155,7 @@ function listSyncedPlugins() {
       const root = path.join(base, acc, dir);
       const meta = readJson(path.join(root, '.claude-plugin', 'plugin.json'), null);
       if (!meta || !meta.name) continue;
-      out.push({ id: meta.name + '@synced', name: meta.name, version: meta.version, source: 'claude.ai',
+      out.push({ id: meta.name + '@synced', name: meta.name, version: meta.version, source: 'claude.ai', root,
         description: meta.description || '', ...pluginParts(root, meta.name) });
     }
   }

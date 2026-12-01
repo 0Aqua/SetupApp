@@ -5,7 +5,10 @@
   enregistrement auto, dupliquer/exporter/importer, mode « une seule session » (terminal + `--settings`),
   inventaire complet (claude.ai, intégrées, commandes, Claude Desktop).
 - V2.1 : coffres Obsidian, agents, instructions (CLAUDE.md, règles), serveurs MCP de plugin ; interface sombre
-  (esprit mindcorpus/Obsidian) ; vue « Carte » (`ui/map.js`). Tout vérifié par `tests/real-claude.js` (Claude Code 2.1.333).
+  graphite ; vue « Carte » en graphe à forces façon Obsidian (`ui/map.js` + `src/graph.js`).
+- V2.2 : refonte visuelle suivant les skills frontend-design (anthropics/skills) et Impeccable (pbakaus/impeccable) :
+  police embarquée Bricolage Grotesque (`ui/bricolage.woff2`, sous-ensemble latin), pigments par catégorie
+  (ocre plugins, mousse skills, cobalt MCP, garance agents, sable instructions, iris coffres), pastilles au lieu d'interrupteurs. Tout vérifié par `tests/real-claude.js` (Claude Code 2.1.333).
 - `tests/real-claude.js` : faux serveur d'API qui enregistre la requête envoyée au modèle -> preuve de ce que Claude voit. Terminal testé sous Linux (xterm) seulement.
 - Idées V3 : fenêtres de sessions dans l'appli elle-même ; appli de bureau (Tauri) ; preset appliqué
   automatiquement à l'ouverture d'un projet ; liste des skills intégrées lue depuis Claude Code au lieu d'être écrite à la main.
@@ -14,10 +17,11 @@
 - `src/cli.js` : entrée `loadout` ; sous-commandes list, suggest, status, apply, clear ; sans argument, lance l'interface.
 - `src/server.js` : serveur 127.0.0.1 + jeton ; routes `/api/state`, `/api/presets`, `/api/preview` (accepte `presetData`), `/api/apply`, `/api/launch`, `/api/clear`.
 - `src/scan.js` : inventaire (plugins + synchronisés, commandes, skills perso/projet/claude.ai/intégrées `BUILTIN_SKILLS`, MCP user/local/projet/desktop, coffres Obsidian `listVaults` via obsidian.json, projets connus) ; lecture seule.
+- `src/graph.js` : graphe de la carte (nuages par plugin/dossier/coffre, notes et liens [[...]], fichiers de skills, mentions) ; route POST `/api/graph`.
 - `src/launch.js` : mode session : écrit `~/.claude-loadout/sessions/<preset>.json`, ouvre un terminal (`openTerminal` par système).
 - `src/presets.js` : stockage `~/.claude-loadout/presets.json`, modèles de départ, `suggestPresets` (détection par fichiers).
 - `src/apply.js` : `computePlan` (preset -> réglages), `summarize`, `sessionSettings`, `applyToObject`/`unapplyObject`, `apply`/`clear`/`preview`.
-- `ui/index.html` : squelette + aide. `ui/view.js` : barre de gauche, en-tête, liste, panneau Appliquer. `ui/map.js` : carte (canvas).
+- `ui/index.html` : squelette + aide. `ui/view.js` : barre de gauche, en-tête, liste, panneau Appliquer. `ui/map.js` : carte (canvas, forces, zoom, glisser, clic = activer/couper).
   `ui/app.js` : état, API, actions, bascule Liste/Carte. `ui/style.css` : thème sombre unique.
 - `tests/run.js` : tests rapides avec un faux `~/.claude`. `tests/real-claude.js` : vérification avec le vrai `claude` (variables LOADOUT_EXTRA/LOADOUT_CJ pour essayer un réglage).
 
@@ -38,5 +42,8 @@
 - `skillOverrides` ne s'applique pas aux skills des plugins (doc officielle) : d'où le deny `Skill(...)`.
 - Coffre ouvert : son CLAUDE.md n'est pas lu (vérifié), sauf variable CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1.
 - `claudeMdExcludes` sous Windows (chemins convertis en `/`) : pas testé en vrai.
+- Carte : à refaire dans un autre style plus tard si voulu (demande de l'utilisateur) ; plafond 600 notes par coffre.
+- Style à éviter (l'utilisateur trouve que ça « pue l'IA ») : noir + accent vert acide, capitales espacées, monospace décoratif, points médians, gros chiffre + petite étiquette.
+- `npx impeccable` refusé par le mode auto : vérification des signes faite à la main (grep).
 - CSS : `[hidden]` forcé en `display: none !important`, sinon `.editor { display: flex }` l'emporte.
 - Un réglage s'applique au prochain lancement de Claude Code dans le dossier, pas dans une session déjà ouverte.

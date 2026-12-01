@@ -8,14 +8,15 @@ const crypto = require('crypto');
 const { scan, knownProjects } = require('./scan');
 const presets = require('./presets');
 const applier = require('./apply');
+const { buildGraph } = require('./graph');
 const launcher = require('./launch');
 
 const UI_DIR = path.join(__dirname, '..', 'ui');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
 
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-  res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
 function readBody(req) {
@@ -75,6 +76,11 @@ async function handleApi(req, res, url) {
       const project = projectArg(body.project);
       return send(res, 200, launcher.launch(project, findPreset(body.preset), scan(project), { open: body.open !== false }));
     }
+    case 'POST /api/graph': {
+      const project = body.project ? projectArg(body.project) : null;
+      const extra = Array.isArray(body.vaults) ? body.vaults.filter((v) => typeof v === 'string') : [];
+      return send(res, 200, buildGraph(scan(project), extra));
+    }
     case 'POST /api/clear':
       return send(res, 200, applier.clear(projectArg(body.project)));
     default:
@@ -96,6 +102,7 @@ function createServer() {
       const name = url.pathname === '/' ? 'index.html' : path.basename(url.pathname);
       const file = path.join(UI_DIR, name);
       if (!TYPES[path.extname(name)] || !fs.existsSync(file)) return send(res, 404, 'Introuvable', 'text/plain');
+      if (name.endsWith('.woff2')) return send(res, 200, fs.readFileSync(file), TYPES['.woff2']);
       let content = fs.readFileSync(file, 'utf8');
       if (name === 'index.html') content = content.replace('__LOADOUT_TOKEN__', token);
       return send(res, 200, content, TYPES[path.extname(name)]);
