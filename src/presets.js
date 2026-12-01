@@ -13,17 +13,18 @@ function storeFile() { return path.join(storeDir(), 'presets.json'); }
 
 // Modèles de départ : listes vides (on ne connaît pas encore les skills de l'utilisateur),
 // mais signaux de détection et mots-clés déjà remplis.
+const COLORS = ['vert', 'bleu', 'violet', 'orange', 'rose', 'gris'];
 const STARTERS = [
-  { id: 'roblox', name: 'Roblox', description: 'Jeux Roblox (Luau, Rojo).',
+  { id: 'roblox', color: 'vert', name: 'Roblox', description: 'Jeux Roblox (Luau, Rojo).',
     detect: ['default.project.json', '*.rbxl', '*.rbxlx', 'wally.toml', 'rokit.toml', 'aftman.toml', 'selene.toml', '*.luau'],
     keywords: ['roblox', 'luau', 'rojo', 'game', 'jeu'] },
-  { id: 'art', name: 'Art et design', description: 'Dessin, interface, images, sans IA slop.',
+  { id: 'art', color: 'rose', name: 'Art et design', description: 'Dessin, interface, images, sans IA slop.',
     detect: ['*.psd', '*.kra', '*.blend', '*.aseprite', '*.fig'],
     keywords: ['design', 'art', 'image', 'svg', 'ui', 'style', 'visual'] },
-  { id: 'web', name: 'Web', description: 'Sites et applis web.',
+  { id: 'web', color: 'bleu', name: 'Web', description: 'Sites et applis web.',
     detect: ['package.json', 'index.html', 'vite.config.*', 'next.config.*'],
     keywords: ['web', 'react', 'html', 'css', 'frontend', 'site'] },
-  { id: 'minimal', name: 'Minimal', description: "Presque rien d'actif : conversations légères.",
+  { id: 'minimal', color: 'gris', name: 'Minimal', description: "Presque rien d'actif : conversations légères.",
     detect: [], keywords: [] },
 ];
 
@@ -35,6 +36,7 @@ function normalize(p) {
     id, name: String(p.name || id), description: String(p.description || ''),
     plugins: list(p.plugins), skills: list(p.skills), pluginSkillsOff: list(p.pluginSkillsOff), mcp: list(p.mcp),
     detect: list(p.detect), keywords: list(p.keywords),
+    color: COLORS.includes(p.color) ? p.color : 'vert',
   };
 }
 
@@ -43,7 +45,9 @@ function loadPresets() {
     const data = JSON.parse(fs.readFileSync(storeFile(), 'utf8'));
     return (data.presets || []).map(normalize);
   } catch {
-    return STARTERS.map((s) => normalize({ ...s, plugins: [], skills: [], pluginSkillsOff: [], mcp: [] }));
+    // Les skills intégrées restent actives au départ, sauf dans « Minimal ».
+    const builtins = require('./scan').BUILTIN_SKILLS.map((b) => b.name);
+    return STARTERS.map((s) => normalize({ ...s, plugins: [], skills: s.id === 'minimal' ? [] : builtins, pluginSkillsOff: [], mcp: [] }));
   }
 }
 
@@ -91,4 +95,4 @@ function suggestPresets(projectDir, presets) {
   }).filter((s) => s.hits.length).sort((a, b) => b.hits.length - a.hits.length);
 }
 
-module.exports = { loadPresets, savePresets, suggestPresets, normalize, storeFile, globToRegex };
+module.exports = { COLORS, loadPresets, savePresets, suggestPresets, normalize, storeFile, globToRegex };

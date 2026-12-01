@@ -4,6 +4,11 @@ Des **presets** pour Claude Code : un clic pour activer les bons plugins, skills
 selon le projet (un preset « Roblox », un preset « Art », un preset « Web »…), au lieu de tout cocher
 et décocher à la main.
 
+## En 3 étapes
+1. **Choisis un projet** (la liste montre les dossiers où tu as déjà lancé Claude Code).
+2. **Choisis ou règle un preset** avec des interrupteurs : plugins, skills et serveurs MCP.
+3. **Applique-le** : pour toi seul, partagé avec le dépôt, ou juste pour une session dans un nouveau terminal.
+
 ## Ce qui le rend différent
 - **Réglages natifs uniquement.** Loadout écrit dans `.claude/settings.local.json` du projet
   (`enabledPlugins`, `skillOverrides`, `permissions.deny`, listes MCP). Il ne déplace aucun fichier
@@ -15,6 +20,12 @@ et décocher à la main.
 - **Coche par mots-clés** : « roblox, luau » coche les skills et plugins dont la description en parle.
 - **Skill par skill, même dans un plugin** : on peut garder un plugin et couper une seule de ses skills.
 - **Mode partagé** : écrire dans `.claude/settings.json` pour committer le preset avec le dépôt.
+- **Une seule session** : ouvre un terminal avec `claude --settings` sans toucher au projet.
+  Plusieurs fenêtres peuvent tourner en même temps, chacune avec son preset.
+- **Tout est couvert** : plugins (y compris ceux de claude.ai), commandes de plugin, skills perso, skills du projet,
+  skills de claude.ai, skills intégrées à Claude Code, serveurs MCP (perso, locaux, `.mcp.json`, Claude Desktop).
+- **Aperçu en direct** : combien d'éléments restent actifs, lesquels seront coupés, et le fichier exact obtenu.
+- **Enregistrement automatique**, dupliquer, exporter et importer des presets (fichier JSON à partager).
 - Aucune dépendance, aucun réseau. Windows, Linux, macOS.
 
 ## Installer et lancer
@@ -37,6 +48,7 @@ node src/cli.js list
 node src/cli.js suggest  C:\chemin\du\projet
 node src/cli.js apply roblox C:\chemin\du\projet
 node src/cli.js clear  C:\chemin\du\projet
+node src/cli.js launch roblox C:\chemin\du\projet
 ```
 
 ## Comment un preset est traduit
@@ -46,14 +58,23 @@ node src/cli.js clear  C:\chemin\du\projet
 | skill perso ou du projet décochée | `skillOverrides: { "nom": "off" }` |
 | skill d'un plugin actif décochée | `permissions.deny: ["Skill(plugin:skill)"]` |
 | serveur de `.mcp.json` | `enabledMcpjsonServers` / `disabledMcpjsonServers` |
-| serveur MCP perso décoché | `permissions.deny: ["mcp__nom"]` |
+| plugin de claude.ai décoché | `enabledPlugins: { "nom@synced": false }` |
+| skill de claude.ai ou intégrée décochée | `skillOverrides: { "nom": "off" }` |
+| serveur MCP perso, local ou Claude Desktop décoché | `permissions.deny: ["mcp__nom"]` |
 
 Tout ce qui est installé **après** la création du preset reste actif tant qu'on ne l'a pas décoché.
 
-## Limites connues (V1)
-- Les plugins synchronisés depuis claude.ai et les serveurs MCP de l'app Claude Desktop ne sont pas encore listés.
+## Vérifié avec le vrai Claude Code (2.1)
+Chaque ligne du tableau a été testée en demandant à Claude la liste de ses skills et outils, avant et après :
+skills coupées absentes, plugins coupés absents, serveurs MCP coupés absents, mode `--settings` identique.
+Une skill de plugin coupée reste visible dans la liste de Claude mais son appel est refusé
+(« Skill execution blocked by permission rules »).
+
+## Limites connues
+- La liste des skills intégrées est indicative (relevée sur Claude Code 2.1).
 - Les sessions cloud ne lisent que `enabledPlugins` du `settings.json` partagé (pas `settings.local.json`).
-- Changer de preset n'agit pas sur une session déjà ouverte.
+- Changer de preset n'agit pas sur une session déjà ouverte : relancer Claude Code.
+- L'ouverture du terminal est testée sous Linux ; Windows et macOS ne sont pas encore testés en vrai.
 
 ## Tests
 ```bash

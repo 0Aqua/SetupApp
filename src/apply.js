@@ -20,7 +20,7 @@ function computePlan(preset, inv) {
     plan.enabledPlugins[p.id] = on;
     if (on) for (const s of p.skills) if (pluginSkillsOff.has(s.fullName)) plan.deny.push('Skill(' + s.fullName + ')');
   }
-  for (const s of [...inv.userSkills, ...inv.projectSkills]) {
+  for (const s of allSkills(inv)) {
     plan.skillOverrides[s.name] = skillsOn.has(s.name) ? 'on' : 'off';
   }
   for (const m of inv.mcp) {
@@ -30,6 +30,32 @@ function computePlan(preset, inv) {
   }
   plan.deny = [...new Set(plan.deny)];
   return plan;
+}
+
+// Toutes les skills réglables par skillOverrides (perso, projet, claude.ai, intégrées).
+function allSkills(inv) {
+  return [...(inv.builtinSkills || []), ...(inv.syncedSkills || []), ...inv.userSkills, ...inv.projectSkills];
+}
+
+// Réglages pour une session seule (option --settings) : aucun fichier du projet n'est touché.
+function sessionSettings(plan) {
+  const s = { enabledPlugins: plan.enabledPlugins, skillOverrides: plan.skillOverrides };
+  if (plan.deny.length) s.permissions = { deny: plan.deny };
+  if (plan.enabledMcpjsonServers.length) s.enabledMcpjsonServers = plan.enabledMcpjsonServers;
+  if (plan.disabledMcpjsonServers.length) s.disabledMcpjsonServers = plan.disabledMcpjsonServers;
+  return s;
+}
+
+// Résumé en clair : ce qui reste actif et ce qui est coupé, par catégorie.
+function summarize(plan, inv) {
+  const on = { plugins: [], skills: [], mcp: [] };
+  const off = { plugins: [], skills: [], mcp: [] };
+  for (const [id, v] of Object.entries(plan.enabledPlugins)) (v ? on : off).plugins.push(id);
+  for (const [n, v] of Object.entries(plan.skillOverrides)) (v === 'on' ? on : off).skills.push(n);
+  for (const d of plan.deny) if (d.startsWith('Skill(')) off.skills.push(d.slice(6, -1));
+  const mcpOff = new Set([...plan.disabledMcpjsonServers, ...plan.deny.filter((d) => d.startsWith('mcp__')).map((d) => d.slice(5))]);
+  for (const m of inv.mcp) (mcpOff.has(m.name) ? off : on).mcp.push(m.name);
+  return { on, off };
 }
 
 // === [fusion pure] ===
@@ -119,7 +145,10 @@ function clear(projectDir) {
   const st = status(projectDir);
   if (!st) return { cleared: false };
   const file = path.join(projectDir, st.file);
-  writeJson(file, unapplyObject(readJsonStrict(file), st.record));
+  const restored = unapplyObject(readJsonStrict(file), st.record);
+  // Fichier créé par Loadout et redevenu vide : on le supprime, comme avant.
+  if (st.created && !Object.keys(restored).length) fs.rmSync(file, { force: true });
+  else writeJson(file, restored);
   fs.unlinkSync(stateFile(projectDir));
   return { cleared: true, preset: st.preset, file: st.file };
 }
@@ -132,7 +161,7 @@ function preview(projectDir, preset, inv, target) {
   if (st && path.join(projectDir, st.file) === file) base = unapplyObject(base, st.record);
   const plan = computePlan(preset, inv);
   const res = applyToObject(base, plan);
-  return { file: path.relative(projectDir, file), before: base, after: res.settings, warnings: res.warnings };
+  return { file: path.relative(projectDir, file), before: base, after: res.settings, warnings: res.warnings, summary: summarize(plan, inv) };
 }
 
 function apply(projectDir, preset, inv, target) {
@@ -140,13 +169,14 @@ function apply(projectDir, preset, inv, target) {
   const file = settingsFile(projectDir, target);
   readJsonStrict(file); // échoue avant toute écriture si le fichier est cassé
   clear(projectDir);
-  if (fs.existsSync(file) && !fs.existsSync(file + '.loadout-backup')) fs.copyFileSync(file, file + '.loadout-backup');
+  const created = !fs.existsSync(file);
+  if (!created && !fs.existsSync(file + '.loadout-backup')) fs.copyFileSync(file, file + '.loadout-backup');
   const plan = computePlan(preset, inv);
   const res = applyToObject(readJsonStrict(file), plan);
   writeJson(file, res.settings);
   const rel = path.relative(projectDir, file);
-  writeJson(stateFile(projectDir), { preset: preset.id, presetName: preset.name, file: rel, appliedAt: new Date().toISOString(), record: res.record });
+  writeJson(stateFile(projectDir), { preset: preset.id, presetName: preset.name, file: rel, appliedAt: new Date().toISOString(), created, record: res.record });
   return { file: rel, warnings: res.warnings };
 }
 
-module.exports = { computePlan, applyToObject, unapplyObject, apply, clear, preview, status, settingsFile };
+module.exports = { computePlan, sessionSettings, summarize, allSkills, applyToObject, unapplyObject, apply, clear, preview, status, settingsFile };

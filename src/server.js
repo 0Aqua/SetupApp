@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { scan, knownProjects } = require('./scan');
 const presets = require('./presets');
 const applier = require('./apply');
+const launcher = require('./launch');
 
 const UI_DIR = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
@@ -48,24 +49,31 @@ async function handleApi(req, res, url) {
       const project = projectArg(q.project);
       const list = presets.loadPresets();
       return send(res, 200, {
-        projects: knownProjects(),
+        projects: knownProjects().map((p) => ({ path: p, status: applier.status(p) })),
         project,
         inventory: scan(project),
         presets: list,
         status: project ? applier.status(project) : null,
         suggestions: presets.suggestPresets(project, list),
         storeFile: presets.storeFile(),
+        platform: process.platform,
       });
     }
     case 'POST /api/presets':
       return send(res, 200, { presets: presets.savePresets(body.presets || []) });
     case 'POST /api/preview': {
       const project = projectArg(body.project);
-      return send(res, 200, applier.preview(project, findPreset(body.preset), scan(project), body.target));
+      // L'aperçu accepte un preset non encore enregistré (mise à jour en direct dans l'interface).
+      const preset = body.presetData ? presets.normalize(body.presetData) : findPreset(body.preset);
+      return send(res, 200, applier.preview(project, preset, scan(project), body.target));
     }
     case 'POST /api/apply': {
       const project = projectArg(body.project);
       return send(res, 200, applier.apply(project, findPreset(body.preset), scan(project), body.target));
+    }
+    case 'POST /api/launch': {
+      const project = projectArg(body.project);
+      return send(res, 200, launcher.launch(project, findPreset(body.preset), scan(project), { open: body.open !== false }));
     }
     case 'POST /api/clear':
       return send(res, 200, applier.clear(projectArg(body.project)));

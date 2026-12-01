@@ -16,6 +16,8 @@ const HELP = `Loadout : presets de skills, plugins et serveurs MCP pour Claude C
   loadout apply <preset> [dossier] [--shared]
                                   applique un preset (--shared : .claude/settings.json, à committer)
   loadout clear   [dossier]       retire le preset et remet les réglages d'avant
+  loadout launch <preset> [dossier]
+                                  ouvre un terminal avec Claude et ce preset, pour cette session seulement
 `;
 
 function openBrowser(url) {
@@ -63,6 +65,14 @@ function main(argv) {
     const r = applier.apply(d, p, scan(d), flags.has('--shared') ? 'shared' : 'local');
     console.log('Preset « ' + p.name + ' » écrit dans ' + r.file + '. Relance Claude Code dans ce dossier.');
     r.warnings.forEach((w) => console.log('Attention : ' + w));
+    return;
+  }
+  if (cmd === 'launch') {
+    const p = presets.loadPresets().find((x) => x.id === a1);
+    if (!p) throw new Error('Preset inconnu : ' + a1 + ' (voir `loadout list`)');
+    const d = dir(a2);
+    const r = require('./launch').launch(d, p, scan(d), { open: !flags.has('--print') });
+    console.log(r.opened ? 'Terminal ouvert avec le preset « ' + p.name + ' ».' : 'Lance toi-même :\n  ' + r.command);
     return;
   }
   if (cmd === 'clear') {

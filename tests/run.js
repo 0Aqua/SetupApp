@@ -11,6 +11,7 @@ const cfg = path.join(tmp, 'claude');
 const proj = path.join(tmp, 'mon-jeu');
 process.env.CLAUDE_CONFIG_DIR = cfg;
 process.env.LOADOUT_HOME = path.join(tmp, 'store');
+process.env.CLAUDE_DESKTOP_CONFIG = path.join(tmp, 'desktop.json');
 
 // === [faux environnement] ===
 const w = (file, content) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2)); };
@@ -21,6 +22,12 @@ w(path.join(pluginDir, 'skills', 'review', 'SKILL.md'), '---\nname: review\ndesc
 w(path.join(cfg, 'settings.json'), { enabledPlugins: { 'outils@market': true } });
 w(path.join(cfg, 'skills', 'luau-style', 'SKILL.md'), '---\nname: luau-style\ndescription: "Style Luau pour Roblox"\n---\n');
 w(path.join(cfg, 'skills', 'dessin', 'SKILL.md'), '---\ndescription: Dessin sans IA slop\n---\n');
+w(path.join(cfg, 'skills', 'hook-skill', 'SKILL.md'), '---\nname: autre-nom\ndescription: Nom de dossier différent\n---\n');
+w(path.join(pluginDir, 'commands', 'publier.md'), '---\ndescription: Commande de publication\n---\n');
+w(path.join(cfg, 'skills', 'synced', 'compte', 'morning', 'SKILL.md'), '---\nname: morning\ndescription: Brief du matin\n---\n');
+w(path.join(cfg, 'plugins', 'synced', 'compte', 'uuid1', '.claude-plugin', 'plugin.json'), { name: 'md-tools', description: 'Outils CLAUDE.md', version: '1.0.0' });
+w(path.join(cfg, 'plugins', 'synced', 'compte', 'uuid1', 'skills', 'improve', 'SKILL.md'), '---\nname: improve\ndescription: Améliore\n---\n');
+w(process.env.CLAUDE_DESKTOP_CONFIG, { mcpServers: { blender: {}, github: {} } });
 w(path.join(cfg, '.claude.json'), { mcpServers: { github: {}, figma: {} }, projects: { [proj]: { mcpServers: { local1: {} } } } });
 w(path.join(proj, '.mcp.json'), { mcpServers: { rojo: {}, db: {} } });
 w(path.join(proj, 'default.project.json'), '{}');
@@ -39,12 +46,17 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
   const inv = scan(proj);
 
   await test('inventaire', () => {
-    assert.deepStrictEqual(inv.plugins.map((p) => p.id), ['art@market', 'outils@market']);
-    assert.deepStrictEqual(inv.plugins[1].skills.map((s) => s.fullName), ['outils:deploy', 'outils:review']);
-    assert.strictEqual(inv.plugins[1].skills[1].description, 'Relire le code ligne par ligne');
-    assert.deepStrictEqual(inv.userSkills.map((s) => s.name), ['dessin', 'luau-style']);
-    assert.strictEqual(inv.userSkills[1].description, 'Style Luau pour Roblox');
-    assert.deepStrictEqual(inv.mcp.map((m) => m.scope + ':' + m.name), ['user:github', 'user:figma', 'local:local1', 'project:rojo', 'project:db']);
+    assert.deepStrictEqual(inv.plugins.map((p) => p.id), ['art@market', 'md-tools@synced', 'outils@market']);
+    assert.deepStrictEqual(inv.plugins[2].skills.map((s) => s.fullName), ['outils:deploy', 'outils:publier', 'outils:review']);
+    assert.strictEqual(inv.plugins[2].skills[1].command, true);
+    assert.strictEqual(inv.plugins[2].skills[2].description, 'Relire le code ligne par ligne');
+    assert.deepStrictEqual(inv.plugins[1].skills.map((s) => s.fullName), ['md-tools:improve']);
+    assert.deepStrictEqual(inv.userSkills.map((s) => s.name), ['dessin', 'hook-skill', 'luau-style']);
+    assert.strictEqual(inv.userSkills[1].title, 'autre-nom');
+    assert.strictEqual(inv.userSkills[2].description, 'Style Luau pour Roblox');
+    assert.deepStrictEqual(inv.syncedSkills.map((s) => s.name), ['morning']);
+    assert.ok(inv.builtinSkills.some((s) => s.name === 'code-review'));
+    assert.deepStrictEqual(inv.mcp.map((m) => m.scope + ':' + m.name), ['user:github', 'user:figma', 'local:local1', 'project:rojo', 'project:db', 'desktop:blender']);
     assert.deepStrictEqual(knownProjects(), [proj]);
   });
 
@@ -53,9 +65,16 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
 
   await test('plan', () => {
     const plan = applier.computePlan(roblox, inv);
-    assert.deepStrictEqual(plan.enabledPlugins, { 'art@market': false, 'outils@market': true });
-    assert.deepStrictEqual(plan.skillOverrides, { dessin: 'off', 'luau-style': 'on' });
-    assert.deepStrictEqual(plan.deny.sort(), ['Skill(outils:deploy)', 'mcp__figma', 'mcp__local1'].sort());
+    assert.deepStrictEqual(plan.enabledPlugins, { 'art@market': false, 'md-tools@synced': false, 'outils@market': true });
+    assert.strictEqual(plan.skillOverrides.dessin, 'off');
+    assert.strictEqual(plan.skillOverrides['luau-style'], 'on');
+    assert.strictEqual(plan.skillOverrides['hook-skill'], 'off');
+    assert.strictEqual(plan.skillOverrides.morning, 'off');
+    assert.strictEqual(plan.skillOverrides['code-review'], 'off');
+    assert.deepStrictEqual(plan.deny.sort(), ['Skill(outils:deploy)', 'mcp__blender', 'mcp__figma', 'mcp__local1'].sort());
+    const sum = applier.summarize(plan, inv);
+    assert.deepStrictEqual(sum.on.mcp, ['github', 'rojo']);
+    assert.ok(sum.off.skills.includes('outils:deploy'));
     assert.deepStrictEqual(plan.enabledMcpjsonServers, ['rojo']);
     assert.deepStrictEqual(plan.disabledMcpjsonServers, ['db']);
   });
@@ -90,7 +109,7 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     const r = applier.apply(proj, roblox, inv, 'shared');
     assert.strictEqual(r.file, path.join('.claude', 'settings.json'));
     applier.clear(proj);
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'settings.json'), 'utf8')), {});
+    assert.strictEqual(fs.existsSync(path.join(proj, '.claude', 'settings.json')), false);
   });
 
   await test('JSON cassé : rien n\'est écrit', () => {
@@ -102,10 +121,25 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     w(f, original);
   });
 
+  await test('session seule : fichier --settings, projet intact', () => {
+    const before = fs.readFileSync(path.join(proj, '.claude', 'settings.local.json'), 'utf8');
+    const r = require('../src/launch').launch(proj, roblox, inv, { open: false });
+    const s = JSON.parse(fs.readFileSync(r.file, 'utf8'));
+    assert.strictEqual(s.enabledPlugins['outils@market'], true);
+    assert.deepStrictEqual(s.disabledMcpjsonServers, ['db']);
+    assert.ok(s.permissions.deny.includes('mcp__figma'));
+    assert.ok(r.command.includes('claude --settings') && r.command.includes(proj));
+    assert.strictEqual(r.opened, false);
+    assert.strictEqual(fs.readFileSync(path.join(proj, '.claude', 'settings.local.json'), 'utf8'), before);
+  });
+
   await test('détection et stockage des presets', () => {
     const sug = presets.suggestPresets(proj, [roblox, art]);
     assert.deepStrictEqual(sug, [{ id: 'roblox', hits: ['default.project.json', '*.luau'] }]);
-    assert.ok(presets.loadPresets().some((p) => p.id === 'roblox'));
+    const starters = presets.loadPresets();
+    assert.ok(starters.find((p) => p.id === 'roblox').skills.includes('code-review'));
+    assert.deepStrictEqual(starters.find((p) => p.id === 'minimal').skills, []);
+    assert.strictEqual(starters.find((p) => p.id === 'art').color, 'rose');
     presets.savePresets([roblox, art]);
     assert.deepStrictEqual(presets.loadPresets().map((p) => p.id), ['roblox', 'art']);
     assert.throws(() => presets.savePresets([roblox, roblox]), /même identifiant/);
@@ -125,6 +159,11 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
       const prev = await (await fetch(base + '/api/preview', { method: 'POST', headers: { 'X-Loadout-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project: proj, preset: 'roblox', target: 'local' }) })).json();
       assert.strictEqual(prev.after.skillOverrides['luau-style'], 'on');
       assert.deepStrictEqual(readLocal(), original);
+      const live = await (await fetch(base + '/api/preview', { method: 'POST', headers: { 'X-Loadout-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project: proj, presetData: { name: 'Brouillon', skills: ['dessin'] }, target: 'local' }) })).json();
+      assert.strictEqual(live.after.skillOverrides.dessin, 'on');
+      assert.ok(live.summary.off.plugins.includes('outils@market'));
+      assert.strictEqual(st.projects[0].path, proj);
+      assert.strictEqual((await fetch(base + '/view.js')).status, 200);
     } finally { server.close(); }
   });
 
