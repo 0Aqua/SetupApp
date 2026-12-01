@@ -6,9 +6,11 @@
   inventaire complet (claude.ai, intégrées, commandes, Claude Desktop).
 - V2.1 : coffres Obsidian, agents, instructions (CLAUDE.md, règles), serveurs MCP de plugin ; interface sombre
   graphite ; vue « Carte » en graphe à forces façon Obsidian (`ui/map.js` + `src/graph.js`).
-- V2.2 : refonte visuelle suivant les skills frontend-design (anthropics/skills) et Impeccable (pbakaus/impeccable) :
-  police embarquée Bricolage Grotesque (`ui/bricolage.woff2`, sous-ensemble latin), pigments par catégorie
-  (ocre plugins, mousse skills, cobalt MCP, garance agents, sable instructions, iris coffres), pastilles au lieu d'interrupteurs. Tout vérifié par `tests/real-claude.js` (Claude Code 2.1.333).
+- V2.2 (abandonnée) : Bricolage Grotesque + pigments, jugée « hyper moche » par l'utilisateur.
+- V2.3 : style repris d'Obsidian (doc officielle des variables CSS, obsidianmd/obsidian-developer-docs) et du thème
+  Minimal (kepano/obsidian-minimal) : gris d'Obsidian, accent violet, Inter embarquée (`ui/inter.woff2`), liste façon page
+  Réglages, carte façon vue Graphe avec panneau Filtres/Groupes/Affichage/Forces. Rester au plus près d'Obsidian tant que
+  l'utilisateur ne demande pas un autre style. Tout vérifié par `tests/real-claude.js` (Claude Code 2.1.333).
 - `tests/real-claude.js` : faux serveur d'API qui enregistre la requête envoyée au modèle -> preuve de ce que Claude voit. Terminal testé sous Linux (xterm) seulement.
 - Idées V3 : fenêtres de sessions dans l'appli elle-même ; appli de bureau (Tauri) ; preset appliqué
   automatiquement à l'ouverture d'un projet ; liste des skills intégrées lue depuis Claude Code au lieu d'être écrite à la main.
