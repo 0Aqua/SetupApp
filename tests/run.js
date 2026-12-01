@@ -12,6 +12,8 @@ const proj = path.join(tmp, 'mon-jeu');
 process.env.CLAUDE_CONFIG_DIR = cfg;
 process.env.LOADOUT_HOME = path.join(tmp, 'store');
 process.env.CLAUDE_DESKTOP_CONFIG = path.join(tmp, 'desktop.json');
+process.env.OBSIDIAN_CONFIG = path.join(tmp, 'obsidian.json');
+const vault = path.join(tmp, 'Notes Roblox');
 
 // === [faux environnement] ===
 const w = (file, content) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2)); };
@@ -29,6 +31,8 @@ w(path.join(cfg, 'plugins', 'synced', 'compte', 'uuid1', '.claude-plugin', 'plug
 w(path.join(cfg, 'plugins', 'synced', 'compte', 'uuid1', 'skills', 'improve', 'SKILL.md'), '---\nname: improve\ndescription: Améliore\n---\n');
 w(process.env.CLAUDE_DESKTOP_CONFIG, { mcpServers: { blender: {}, github: {} } });
 w(path.join(cfg, '.claude.json'), { mcpServers: { github: {}, figma: {} }, projects: { [proj]: { mcpServers: { local1: {} } } } });
+w(process.env.OBSIDIAN_CONFIG, { vaults: { a1: { path: vault, ts: 1, open: true }, b2: { path: path.join(tmp, 'coffre-supprime'), ts: 2 } } });
+w(path.join(vault, '.obsidian', 'app.json'), '{}');
 w(path.join(proj, '.mcp.json'), { mcpServers: { rojo: {}, db: {} } });
 w(path.join(proj, 'default.project.json'), '{}');
 w(path.join(proj, 'src', 'main.luau'), '');
@@ -58,9 +62,10 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     assert.ok(inv.builtinSkills.some((s) => s.name === 'code-review'));
     assert.deepStrictEqual(inv.mcp.map((m) => m.scope + ':' + m.name), ['user:github', 'user:figma', 'local:local1', 'project:rojo', 'project:db', 'desktop:blender']);
     assert.deepStrictEqual(knownProjects(), [proj]);
+    assert.deepStrictEqual(inv.vaults, [{ path: vault, name: 'Notes Roblox' }]);
   });
 
-  const roblox = presets.normalize({ id: 'roblox', name: 'Roblox', plugins: ['outils@market'], pluginSkillsOff: ['outils:deploy'], skills: ['luau-style'], mcp: ['github', 'rojo'], detect: ['default.project.json', '*.luau', '*.psd'] });
+  const roblox = presets.normalize({ id: 'roblox', name: 'Roblox', plugins: ['outils@market'], pluginSkillsOff: ['outils:deploy'], skills: ['luau-style'], mcp: ['github', 'rojo'], vaults: [vault, path.join(tmp, 'absent')], detect: ['default.project.json', '*.luau', '*.psd'] });
   const art = presets.normalize({ id: 'art', name: 'Art', plugins: ['art@market'], skills: ['dessin'], mcp: ['figma'], detect: ['*.psd'] });
 
   await test('plan', () => {
@@ -77,6 +82,9 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     assert.ok(sum.off.skills.includes('outils:deploy'));
     assert.deepStrictEqual(plan.enabledMcpjsonServers, ['rojo']);
     assert.deepStrictEqual(plan.disabledMcpjsonServers, ['db']);
+    assert.deepStrictEqual(plan.additionalDirectories, [vault]);
+    assert.ok(plan.warnings.some((x) => x.includes('absent')));
+    assert.deepStrictEqual(sum.on.vaults, [vault]);
   });
 
   await test('appliquer garde les réglages existants', () => {
@@ -85,6 +93,7 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     assert.deepStrictEqual(s.permissions.allow, ['Bash(npm test)']);
     assert.ok(s.permissions.deny.includes('Read(.env)') && s.permissions.deny.includes('Skill(outils:deploy)'));
     assert.strictEqual(s.model, 'opus');
+    assert.deepStrictEqual(s.permissions.additionalDirectories, [vault]);
     assert.strictEqual(s.skillOverrides.dessin, 'off');
     assert.strictEqual(applier.status(proj).preset, 'roblox');
     assert.ok(fs.existsSync(path.join(proj, '.claude', 'settings.local.json.loadout-backup')));
@@ -95,6 +104,7 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     const s = readLocal();
     assert.ok(!s.permissions.deny.includes('Skill(outils:deploy)'));
     assert.ok(s.permissions.deny.includes('mcp__github'));
+    assert.strictEqual(s.permissions.additionalDirectories, undefined);
     assert.strictEqual(s.enabledPlugins['art@market'], true);
     assert.strictEqual(s.skillOverrides.dessin, 'on');
   });
@@ -103,6 +113,16 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     applier.clear(proj);
     assert.deepStrictEqual(readLocal(), original);
     assert.strictEqual(applier.status(proj), null);
+  });
+
+  await test('coffre déjà ouvert par l\'utilisateur : gardé au retrait', () => {
+    const mine = { ...original, permissions: { ...original.permissions, additionalDirectories: [vault] } };
+    w(path.join(proj, '.claude', 'settings.local.json'), mine);
+    applier.apply(proj, roblox, inv, 'local');
+    assert.deepStrictEqual(readLocal().permissions.additionalDirectories, [vault]);
+    applier.clear(proj);
+    assert.deepStrictEqual(readLocal(), mine);
+    w(path.join(proj, '.claude', 'settings.local.json'), original);
   });
 
   await test('mode partagé écrit settings.json', () => {
@@ -128,6 +148,7 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
     assert.strictEqual(s.enabledPlugins['outils@market'], true);
     assert.deepStrictEqual(s.disabledMcpjsonServers, ['db']);
     assert.ok(s.permissions.deny.includes('mcp__figma'));
+    assert.deepStrictEqual(s.permissions.additionalDirectories, [vault]);
     assert.ok(r.command.includes('claude --settings') && r.command.includes(proj));
     assert.strictEqual(r.opened, false);
     assert.strictEqual(fs.readFileSync(path.join(proj, '.claude', 'settings.local.json'), 'utf8'), before);

@@ -71,11 +71,12 @@ const View = (() => {
     syncedSkills: ['Skills de claude.ai', 'Synchronisées depuis ton compte claude.ai.'],
     builtinSkills: ['Skills intégrées', 'Livrées avec Claude Code (liste indicative).'],
     mcp: ['Serveurs MCP', 'Connecteurs qui donnent des outils à Claude (GitHub, Figma, Roblox Studio…).'],
+    vaults: ['Coffres Obsidian', 'Dossiers de notes ouverts à Claude en plus du projet : il peut les lire et les modifier.'],
   };
   const MCP_SCOPE = { user: 'perso', local: 'ce projet (local)', project: '.mcp.json', desktop: 'Claude Desktop' };
 
   const LIMIT = 6;
-  function group(key, onCount, total, rows, h, emptyText, st) {
+  function group(key, onCount, total, rows, h, emptyText, st, footer) {
     const [title, explain] = GROUPS[key];
     // Longues listes repliées (sauf plugins, dont les lignes vont par paires plugin + skills).
     const fold = st && key !== 'plugins' && !st.search && !st.expanded[key] && rows.length > LIMIT + 1;
@@ -88,7 +89,8 @@ const View = (() => {
         el('button', { class: 'link', onclick: () => h.bulk(key, true) }, 'Tout activer'),
         el('button', { class: 'link', onclick: () => h.bulk(key, false) }, 'Tout couper')) : null,
       rows.length ? rows : el('p', { class: 'empty' }, total ? 'Rien ne correspond au filtre.' : emptyText),
-      hidden ? el('button', { class: 'link more', onclick: () => h.expand(key) }, 'Voir les ' + hidden + ' autres') : null);
+      hidden ? el('button', { class: 'link more', onclick: () => h.expand(key) }, 'Voir les ' + hidden + ' autres') : null,
+      footer || null);
   }
 
   function editor(st, h) {
@@ -119,6 +121,13 @@ const View = (() => {
     const mcpRows = inv.mcp.filter((m) => match(m.name) && keep(p.mcp.includes(m.name)))
       .map((m) => row(p.mcp.includes(m.name), (v) => h.toggle('mcp', m.name, v), m.name, '', [MCP_SCOPE[m.scope]]));
     const countIn = (list, key, sel) => list.filter((x) => sel.includes(x[key])).length;
+    // Coffres : ceux d'Obsidian + ceux ajoutés à la main dans ce preset.
+    const vaults = [...inv.vaults, ...p.vaults.filter((v) => !inv.vaults.some((x) => x.path === v)).map((v) => ({ path: v, name: baseName(v), manual: true }))];
+    const vaultRows = vaults.filter((v) => match(v.name, v.path) && keep(p.vaults.includes(v.path)))
+      .map((v) => row(p.vaults.includes(v.path), (val) => h.toggle('vaults', v.path, val), v.name, v.path, v.manual ? ['ajouté à la main'] : []));
+    const addVault = el('form', { class: 'row add-vault', onsubmit: (e) => { e.preventDefault(); h.addVault(e.target.elements.dir.value); } },
+      el('input', { type: 'text', name: 'dir', placeholder: 'Chemin d\'un autre coffre ou dossier de notes', spellcheck: 'false', 'aria-label': 'Chemin du coffre' }),
+      el('button', { class: 'btn', type: 'submit' }, 'Ajouter'));
 
     box.replaceChildren(
       el('div', { class: 'ed-head' },
@@ -153,7 +162,8 @@ const View = (() => {
         group('projectSkills', countIn(inv.projectSkills, 'name', p.skills), inv.projectSkills.length, skillRows(inv.projectSkills), h,
           st.project ? 'Aucune skill dans .claude/skills.' : 'Choisis un projet pour les voir.', st),
         group('syncedSkills', countIn(inv.syncedSkills, 'name', p.skills), inv.syncedSkills.length, skillRows(inv.syncedSkills), h, 'Aucune skill synchronisée.', st),
-        group('builtinSkills', countIn(inv.builtinSkills, 'name', p.skills), inv.builtinSkills.length, skillRows(inv.builtinSkills), h, '', st)),
+        group('builtinSkills', countIn(inv.builtinSkills, 'name', p.skills), inv.builtinSkills.length, skillRows(inv.builtinSkills), h, '', st),
+        group('vaults', countIn(vaults, 'path', p.vaults), vaults.length, vaultRows, h, 'Aucun coffre Obsidian trouvé. Ajoute son dossier ci-dessous.', st, addVault)),
       el('div', { class: 'saved', id: 'savedState' }, st.saveState));
   }
 
@@ -181,7 +191,8 @@ const View = (() => {
         el('div', { class: 'summary' },
           el('div', { class: 'stat on' }, el('div', { class: 'big' }, String(n('on'))), el('div', { class: 'lbl' }, 'restent actifs')),
           el('div', { class: 'stat off' }, el('div', { class: 'big' }, String(n('off'))), el('div', { class: 'lbl' }, 'seront coupés'))),
-        el('div', { class: 'breakdown' }, line('Plugins', 'plugins'), line('Skills', 'skills'), line('Serveurs MCP', 'mcp')),
+        el('div', { class: 'breakdown' }, line('Plugins', 'plugins'), line('Skills', 'skills'), line('Serveurs MCP', 'mcp'),
+          pv.summary.on.vaults.length ? el('span', {}, 'Coffres Obsidian ouverts : ' + pv.summary.on.vaults.map(baseName).join(', ')) : null),
         n('off') ? el('details', { class: 'details-list' }, el('summary', {}, 'Voir ce qui sera coupé'),
           el('ul', {}, [...pv.summary.off.plugins, ...pv.summary.off.skills, ...pv.summary.off.mcp].map((x) => el('li', {}, x)))) : null);
       pv.warnings.forEach((w) => parts.push(el('div', { class: 'warn' }, w)));

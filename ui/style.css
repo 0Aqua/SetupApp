@@ -65,6 +65,8 @@ input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px 
 .empty-box { color: var(--muted); font-size: 13px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius); }
 .add-project summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .add-project .row { margin-top: 8px; }
+.add-vault { margin-top: 8px; }
+.add-vault input { flex: 1; min-width: 0; }
 
 .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--sunk); border: 1px solid var(--line); width: fit-content; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); flex: none; }

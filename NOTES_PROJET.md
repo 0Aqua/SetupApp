@@ -4,6 +4,7 @@
 - V2 (0.2.0) : interface en 3 colonnes (projet, preset, appliquer), interrupteurs, filtre, aperçu en direct,
   enregistrement auto, dupliquer/exporter/importer, mode « une seule session » (terminal + `--settings`),
   inventaire complet (claude.ai, intégrées, commandes, Claude Desktop).
+- Coffres Obsidian dans les presets (liste `vaults`, chemins) -> `permissions.additionalDirectories`.
 - Tous les réglages écrits vérifiés avec le vrai Claude Code 2.1 (voir README). Terminal testé sous Linux (xterm) seulement.
 - Idées V3 : fenêtres de sessions dans l'appli elle-même ; appli de bureau (Tauri) ; preset appliqué
   automatiquement à l'ouverture d'un projet ; liste des skills intégrées lue depuis Claude Code au lieu d'être écrite à la main.
@@ -11,7 +12,7 @@
 ## Carte du code
 - `src/cli.js` : entrée `loadout` ; sous-commandes list, suggest, status, apply, clear ; sans argument, lance l'interface.
 - `src/server.js` : serveur 127.0.0.1 + jeton ; routes `/api/state`, `/api/presets`, `/api/preview` (accepte `presetData`), `/api/apply`, `/api/launch`, `/api/clear`.
-- `src/scan.js` : inventaire (plugins + synchronisés, commandes, skills perso/projet/claude.ai/intégrées `BUILTIN_SKILLS`, MCP user/local/projet/desktop, projets connus) ; lecture seule.
+- `src/scan.js` : inventaire (plugins + synchronisés, commandes, skills perso/projet/claude.ai/intégrées `BUILTIN_SKILLS`, MCP user/local/projet/desktop, coffres Obsidian `listVaults` via obsidian.json, projets connus) ; lecture seule.
 - `src/launch.js` : mode session : écrit `~/.claude-loadout/sessions/<preset>.json`, ouvre un terminal (`openTerminal` par système).
 - `src/presets.js` : stockage `~/.claude-loadout/presets.json`, modèles de départ, `suggestPresets` (détection par fichiers).
 - `src/apply.js` : `computePlan` (preset -> réglages), `summarize`, `sessionSettings`, `applyToObject`/`unapplyObject`, `apply`/`clear`/`preview`.
@@ -23,6 +24,7 @@
 - Plugins : `enabledPlugins`. Skills perso et projet : `skillOverrides` on/off. Une skill d'un plugin actif : deny `Skill(plugin:skill)`.
 - MCP de `.mcp.json` : `enabledMcpjsonServers` / `disabledMcpjsonServers`. MCP perso/local : deny `mcp__nom`.
 - Par défaut on écrit `.claude/settings.local.json` (perso) ; option partagée `.claude/settings.json` (à committer, lu aussi par les sessions cloud pour `enabledPlugins`).
+- Coffres Obsidian : ajoutés à `permissions.additionalDirectories` (comme `--add-dir`) ; un coffre non choisi n'est pas « coupé », juste pas ouvert. Ajout à la main possible.
 - Pas de déplacement de fichiers, pas de lanceur qui remplace `claude` (contrairement à skillswitch ou cue).
 
 ## Pièges
@@ -31,4 +33,5 @@
 - Une skill de plugin coupée par deny reste visible pour Claude ; seul son appel est refusé.
 - Fichier de réglages créé par Loadout : supprimé au retrait (champ `created` dans loadout.json).
 - `skillOverrides` ne s'applique pas aux skills des plugins (doc officielle) : d'où le deny `Skill(...)`.
+- Coffre ouvert : le CLAUDE.md du coffre n'est pas lu par Claude Code (sauf variable CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1). Non testé avec le vrai Claude Code.
 - Un réglage s'applique au prochain lancement de Claude Code dans le dossier, pas dans une session déjà ouverte.

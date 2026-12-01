@@ -1,5 +1,5 @@
 // Application d'un preset à un projet : écrit les réglages natifs de Claude Code
-// (enabledPlugins, skillOverrides, permissions.deny, listes MCP) dans .claude/settings(.local).json,
+// (enabledPlugins, skillOverrides, permissions.deny, permissions.additionalDirectories, listes MCP) dans .claude/settings(.local).json,
 // en notant tout ce qui a été changé dans .claude/loadout.json pour pouvoir l'annuler exactement.
 'use strict';
 const fs = require('fs');
@@ -9,7 +9,7 @@ const path = require('path');
 // Transforme un preset + l'inventaire en réglages à poser. Tout ce qui est connu
 // et absent du preset est coupé ; ce qui sera installé plus tard reste actif par défaut.
 function computePlan(preset, inv) {
-  const plan = { enabledPlugins: {}, skillOverrides: {}, deny: [], enabledMcpjsonServers: [], disabledMcpjsonServers: [], warnings: [] };
+  const plan = { enabledPlugins: {}, skillOverrides: {}, deny: [], enabledMcpjsonServers: [], disabledMcpjsonServers: [], additionalDirectories: [], warnings: [] };
   const pluginsOn = new Set(preset.plugins);
   const skillsOn = new Set(preset.skills);
   const pluginSkillsOff = new Set(preset.pluginSkillsOff || []);
@@ -28,9 +28,18 @@ function computePlan(preset, inv) {
     if (m.scope === 'project') (on ? plan.enabledMcpjsonServers : plan.disabledMcpjsonServers).push(m.name);
     else if (!on) plan.deny.push('mcp__' + m.name);
   }
+  // Coffres Obsidian : ouverts à Claude comme dossiers en plus (équivalent de --add-dir).
+  // Rien n'est « coupé » ici : un coffre non choisi n'est simplement pas ouvert.
+  for (const dir of preset.vaults || []) {
+    if (plan.additionalDirectories.includes(dir)) continue;
+    if (isDir(dir)) plan.additionalDirectories.push(dir);
+    else plan.warnings.push('Coffre introuvable, ignoré : ' + dir);
+  }
   plan.deny = [...new Set(plan.deny)];
   return plan;
 }
+
+function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
 
 // Toutes les skills réglables par skillOverrides (perso, projet, claude.ai, intégrées).
 function allSkills(inv) {
@@ -41,6 +50,7 @@ function allSkills(inv) {
 function sessionSettings(plan) {
   const s = { enabledPlugins: plan.enabledPlugins, skillOverrides: plan.skillOverrides };
   if (plan.deny.length) s.permissions = { deny: plan.deny };
+  if (plan.additionalDirectories.length) s.permissions = { ...s.permissions, additionalDirectories: plan.additionalDirectories };
   if (plan.enabledMcpjsonServers.length) s.enabledMcpjsonServers = plan.enabledMcpjsonServers;
   if (plan.disabledMcpjsonServers.length) s.disabledMcpjsonServers = plan.disabledMcpjsonServers;
   return s;
@@ -48,7 +58,7 @@ function sessionSettings(plan) {
 
 // Résumé en clair : ce qui reste actif et ce qui est coupé, par catégorie.
 function summarize(plan, inv) {
-  const on = { plugins: [], skills: [], mcp: [] };
+  const on = { plugins: [], skills: [], mcp: [], vaults: plan.additionalDirectories.slice() };
   const off = { plugins: [], skills: [], mcp: [] };
   for (const [id, v] of Object.entries(plan.enabledPlugins)) (v ? on : off).plugins.push(id);
   for (const [n, v] of Object.entries(plan.skillOverrides)) (v === 'on' ? on : off).skills.push(n);
@@ -62,8 +72,8 @@ function summarize(plan, inv) {
 // Pose le plan sur un objet de réglages. Renvoie le nouvel objet et la trace pour annuler.
 function applyToObject(settings, plan) {
   const s = JSON.parse(JSON.stringify(settings || {}));
-  const record = { previous: { enabledPlugins: {}, skillOverrides: {} }, added: { deny: [], enabledMcpjsonServers: [], disabledMcpjsonServers: [] } };
-  const warnings = [];
+  const record = { previous: { enabledPlugins: {}, skillOverrides: {} }, added: { deny: [], additionalDirectories: [], enabledMcpjsonServers: [], disabledMcpjsonServers: [] } };
+  const warnings = (plan.warnings || []).slice();
 
   for (const key of ['enabledPlugins', 'skillOverrides']) {
     const entries = Object.entries(plan[key]);
@@ -82,6 +92,7 @@ function applyToObject(settings, plan) {
   };
   s.permissions = s.permissions && typeof s.permissions === 'object' ? s.permissions : {};
   addTo(() => s.permissions.deny, (l) => { s.permissions.deny = l; }, plan.deny, 'deny');
+  addTo(() => s.permissions.additionalDirectories, (l) => { s.permissions.additionalDirectories = l; }, plan.additionalDirectories || [], 'additionalDirectories');
   if (!Object.keys(s.permissions).length) delete s.permissions;
   addTo(() => s.enabledMcpjsonServers, (l) => { s.enabledMcpjsonServers = l; }, plan.enabledMcpjsonServers, 'enabledMcpjsonServers');
   addTo(() => s.disabledMcpjsonServers, (l) => { s.disabledMcpjsonServers = l; }, plan.disabledMcpjsonServers, 'disabledMcpjsonServers');
@@ -112,6 +123,7 @@ function unapplyObject(settings, record) {
   };
   const added = record.added || {};
   removeFrom(s.permissions, 'deny', added.deny || []);
+  removeFrom(s.permissions, 'additionalDirectories', added.additionalDirectories || []);
   if (s.permissions && !Object.keys(s.permissions).length) delete s.permissions;
   removeFrom(s, 'enabledMcpjsonServers', added.enabledMcpjsonServers || []);
   removeFrom(s, 'disabledMcpjsonServers', added.disabledMcpjsonServers || []);

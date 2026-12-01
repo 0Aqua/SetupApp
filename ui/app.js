@@ -119,11 +119,21 @@ const handlers = {
       if (on) p.pluginSkillsOff = [];
     } else if (group === 'mcp') {
       p.mcp = on ? inv.mcp.map((x) => x.name) : [];
+    } else if (group === 'vaults') {
+      const manual = p.vaults.filter((v) => !inv.vaults.some((x) => x.path === v));
+      p.vaults = on ? [...inv.vaults.map((x) => x.path), ...manual] : [];
     } else {
       const names = inv[group].map((x) => x.name);
       p.skills = p.skills.filter((n) => !names.includes(n));
       if (on) p.skills.push(...names);
     }
+    changed(true);
+  },
+  addVault(dir) {
+    dir = dir.trim().replace(/^["']|["']$/g, '');
+    if (!dir) return;
+    const p = current();
+    if (!p.vaults.includes(dir)) p.vaults.push(dir);
     changed(true);
   },
   field(key, value, rerender) { current()[key] = value; changed(rerender); },
@@ -142,7 +152,7 @@ const handlers = {
     let n = 1;
     while (state.presets.some((p) => p.id === 'preset-' + n)) n++;
     const builtins = state.data.inventory.builtinSkills.map((b) => b.name);
-    state.presets.push({ id: 'preset-' + n, name: 'Nouveau preset ' + n, description: '', color: 'bleu', plugins: [], skills: builtins, pluginSkillsOff: [], mcp: [], detect: [], keywords: [] });
+    state.presets.push({ id: 'preset-' + n, name: 'Nouveau preset ' + n, description: '', color: 'bleu', plugins: [], skills: builtins, pluginSkillsOff: [], mcp: [], vaults: [], detect: [], keywords: [] });
     state.selected = 'preset-' + n;
     changed(true);
     document.querySelector('.ed-name').select();
@@ -185,6 +195,7 @@ const handlers = {
     for (const pl of inv.plugins) if (hit(pl.id, pl.description || '') || pl.skills.some((s) => hit(s.fullName, s.description))) add(p.plugins, pl.id);
     for (const s of [...inv.userSkills, ...inv.projectSkills, ...inv.syncedSkills, ...inv.builtinSkills]) if (hit(s.name, s.description)) add(p.skills, s.name);
     for (const m of inv.mcp) if (hit(m.name)) add(p.mcp, m.name);
+    for (const v of inv.vaults) if (hit(v.name)) add(p.vaults, v.path);
     changed(true);
     toast(n ? n + ' élément(s) activé(s).' : 'Rien de nouveau ne correspond à ces mots-clés.');
   },
@@ -228,7 +239,7 @@ $('importFile').addEventListener('change', guard(async (e) => {
     if (!p || !p.name) continue;
     let id = p.id || p.name;
     while (state.presets.some((x) => x.id === id)) id += '-import';
-    state.presets.push({ plugins: [], skills: [], pluginSkillsOff: [], mcp: [], detect: [], keywords: [], ...p, id });
+    state.presets.push({ plugins: [], skills: [], pluginSkillsOff: [], mcp: [], vaults: [], detect: [], keywords: [], ...p, id });
     n++;
   }
   await save();

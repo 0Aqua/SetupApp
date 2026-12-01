@@ -23,6 +23,17 @@ function desktopConfigPath() {
   return path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'Claude', 'claude_desktop_config.json');
 }
 
+// Config d'Obsidian (liste des coffres) : obsidian.json selon le système (Flatpak et Snap compris sous Linux).
+function obsidianConfigPaths() {
+  if (process.env.OBSIDIAN_CONFIG) return [process.env.OBSIDIAN_CONFIG];
+  const h = os.homedir();
+  if (process.platform === 'win32') return [path.join(process.env.APPDATA || path.join(h, 'AppData', 'Roaming'), 'obsidian', 'obsidian.json')];
+  if (process.platform === 'darwin') return [path.join(h, 'Library', 'Application Support', 'obsidian', 'obsidian.json')];
+  return [path.join(process.env.XDG_CONFIG_HOME || path.join(h, '.config'), 'obsidian', 'obsidian.json'),
+    path.join(h, '.var', 'app', 'md.obsidian.Obsidian', 'config', 'obsidian', 'obsidian.json'),
+    path.join(h, 'snap', 'obsidian', 'current', '.config', 'obsidian', 'obsidian.json')];
+}
+
 function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
 }
@@ -172,6 +183,21 @@ function listMcp(projectDir) {
   return out;
 }
 
+// === [coffres obsidian] ===
+// Coffres connus d'Obsidian (obsidian.json > vaults > {path}), seulement ceux qui existent encore.
+function listVaults() {
+  const out = [];
+  for (const file of obsidianConfigPaths()) {
+    const cfg = readJson(file, {});
+    for (const v of Object.values(cfg.vaults || {})) {
+      if (!v || typeof v.path !== 'string' || out.some((x) => x.path === v.path)) continue;
+      try { if (!fs.statSync(v.path).isDirectory()) continue; } catch { continue; }
+      out.push({ path: v.path, name: path.basename(v.path) });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 // === [projets connus] ===
 // Les dossiers où Claude Code a déjà été lancé (clés de ~/.claude.json > projects).
 function knownProjects() {
@@ -189,6 +215,7 @@ function scan(projectDir) {
     builtinSkills: BUILTIN_SKILLS,
     projectSkills: projectDir ? listSkills(path.join(projectDir, '.claude', 'skills')) : [],
     mcp: listMcp(projectDir),
+    vaults: listVaults(),
   };
 }
 

@@ -6,7 +6,7 @@ et décocher à la main.
 
 ## En 3 étapes
 1. **Choisis un projet** (la liste montre les dossiers où tu as déjà lancé Claude Code).
-2. **Choisis ou règle un preset** avec des interrupteurs : plugins, skills et serveurs MCP.
+2. **Choisis ou règle un preset** avec des interrupteurs : plugins, skills, serveurs MCP et coffres Obsidian.
 3. **Applique-le** : pour toi seul, partagé avec le dépôt, ou juste pour une session dans un nouveau terminal.
 
 ## Ce qui le rend différent
@@ -23,7 +23,8 @@ et décocher à la main.
 - **Une seule session** : ouvre un terminal avec `claude --settings` sans toucher au projet.
   Plusieurs fenêtres peuvent tourner en même temps, chacune avec son preset.
 - **Tout est couvert** : plugins (y compris ceux de claude.ai), commandes de plugin, skills perso, skills du projet,
-  skills de claude.ai, skills intégrées à Claude Code, serveurs MCP (perso, locaux, `.mcp.json`, Claude Desktop).
+  skills de claude.ai, skills intégrées à Claude Code, serveurs MCP (perso, locaux, `.mcp.json`, Claude Desktop),
+  coffres Obsidian (trouvés dans la config d'Obsidian, ou ajoutés à la main) ouverts à Claude en plus du projet.
 - **Aperçu en direct** : combien d'éléments restent actifs, lesquels seront coupés, et le fichier exact obtenu.
 - **Enregistrement automatique**, dupliquer, exporter et importer des presets (fichier JSON à partager).
 - Aucune dépendance, aucun réseau. Windows, Linux, macOS.
@@ -61,6 +62,7 @@ node src/cli.js launch roblox C:\chemin\du\projet
 | plugin de claude.ai décoché | `enabledPlugins: { "nom@synced": false }` |
 | skill de claude.ai ou intégrée décochée | `skillOverrides: { "nom": "off" }` |
 | serveur MCP perso, local ou Claude Desktop décoché | `permissions.deny: ["mcp__nom"]` |
+| coffre Obsidian coché | `permissions.additionalDirectories: ["chemin du coffre"]` |
 
 Tout ce qui est installé **après** la création du preset reste actif tant qu'on ne l'a pas décoché.
 
