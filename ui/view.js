@@ -15,7 +15,7 @@ const View = (() => {
       else if (v === true) n.setAttribute(k, '');
       else if (v !== false && v != null) n.setAttribute(k, v);
     }
-    for (const c of children.flat()) if (c != null && c !== false) n.append(c);
+    for (const c of children.flat(Infinity)) if (c != null && c !== false) n.append(c);
     return n;
   }
   const colorVar = (c) => '--c: var(--c-' + (c || 'vert') + ')';
@@ -24,19 +24,19 @@ const View = (() => {
   const plural = (n, one, many) => n + ' ' + (n > 1 ? many : one);
   const COLORS = ['vert', 'bleu', 'violet', 'orange', 'rose', 'gris'];
 
-  // Pastille de la couleur de la catégorie : le même point que sur la carte. Toute la ligne est cliquable.
-  function pip(on, onChange, label, disabled) {
-    return el('span', { class: 'pip' },
-      el('input', { type: 'checkbox', 'aria-label': label, checked: on, disabled, onchange: (e) => onChange(e.target.checked) }),
-      el('i'));
+  // Interrupteur d'Obsidian, à droite de la ligne. Toute la ligne se clique aussi.
+  function toggle(on, onChange, label, disabled) {
+    return el('label', { class: 'toggle' + (on ? ' is-enabled' : '') + (disabled ? ' is-disabled' : '') },
+      el('input', { type: 'checkbox', 'aria-label': label, checked: on, disabled, onchange: (e) => onChange(e.target.checked) }));
   }
 
   function row(on, onChange, name, desc, tags, disabled, cat) {
-    const click = (e) => { if (disabled || e.target.tagName === 'INPUT') return; onChange(!on); };
-    return el('div', { class: 'item' + (on && !disabled ? '' : ' off') + (disabled ? ' locked' : '') + (cat ? ' cat-' + cat : ''), onclick: click }, pip(on, onChange, name, disabled),
+    const click = (e) => { if (disabled || e.target.closest('.toggle')) return; onChange(!on); };
+    return el('div', { class: 'item' + (on && !disabled ? '' : ' off') + (cat ? ' cat-' + cat : ''), onclick: click },
       el('div', { class: 'txt' },
         el('div', { class: 'name' }, name, ...(tags || []).map((t) => (typeof t === 'string' ? el('span', { class: 'tag' }, t) : t))),
-        desc ? el('div', { class: 'desc', title: desc }, desc) : null));
+        desc ? el('div', { class: 'desc', title: desc }, desc) : null),
+      toggle(on && !disabled, onChange, name, disabled));
   }
 
   // === [barre de gauche] ===
@@ -77,10 +77,10 @@ const View = (() => {
       el('div', { class: 'ed-tools' },
         el('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Couleur' }, COLORS.map((c) =>
           el('button', { class: 'swatch' + (p.color === c ? ' selected' : ''), style: colorVar(c), title: c, 'aria-label': 'Couleur ' + c, onclick: () => h.field('color', c, true) }))),
-        el('button', { class: 'btn ghost', onclick: h.duplicate }, 'Dupliquer'),
-        el('button', { class: 'btn ghost', onclick: h.exportPresets }, 'Exporter'),
-        el('button', { class: 'btn ghost', onclick: h.importPresets }, 'Importer'),
-        el('button', { class: 'btn ghost danger', onclick: h.remove }, 'Supprimer')));
+        el('button', { class: 'clickable', onclick: h.duplicate }, 'Dupliquer'),
+        el('button', { class: 'clickable', onclick: h.exportPresets }, 'Exporter'),
+        el('button', { class: 'clickable', onclick: h.importPresets }, 'Importer'),
+        el('button', { class: 'clickable danger', onclick: h.remove }, 'Supprimer')));
   }
 
   // === [liste] ===
@@ -198,8 +198,7 @@ const View = (() => {
         group('agents', countOut(inv.agents, 'name', p.agentsOff), inv.agents.length, agentRows, h, 'Aucun agent dans ~/.claude/agents ni .claude/agents.', st),
         group('memory', countOut(inv.memory, 'key', p.memoryOff), inv.memory.length, memRows, h,
           st.project ? 'Aucun CLAUDE.md ni règle.' : 'Choisis un projet pour les voir.', st),
-        group('vaults', countIn(vaults, 'path', p.vaults), vaults.length, vaultRows, h, 'Aucun coffre Obsidian trouvé. Ajoute son dossier ci-dessous.', st, addVault)),
-      el('div', { class: 'saved', id: 'savedState' }, st.saveState));
+        group('vaults', countIn(vaults, 'path', p.vaults), vaults.length, vaultRows, h, 'Aucun coffre Obsidian trouvé. Ajoute son dossier ci-dessous.', st, addVault)));
   }
 
   // === [panneau « Appliquer »] ===
@@ -216,7 +215,7 @@ const View = (() => {
     const top = [el('h3', {}, baseName(st.project)),
       el('div', { class: 'current' },
         status ? el('span', {}, 'Preset en place : ', el('b', {}, status.presetName)) : el('span', { class: 'muted' }, 'Aucun preset en place.'),
-        status ? el('button', { class: 'btn small danger', onclick: h.clear }, 'Retirer') : null)];
+        status ? el('button', { class: 'btn small mod-warning', onclick: h.clear }, 'Retirer') : null)];
     if (sug && (!status || status.preset !== sug.id) && sug.id !== st.selected) {
       top.push(el('div', { class: 'suggest' }, el('span', {}, 'Ce projet ressemble à ', el('b', {}, sug.preset.name), ' (', sug.hits.join(', '), ').'),
         el('button', { class: 'btn small', onclick: () => h.selectPreset(sug.id) }, 'Choisir ' + sug.preset.name)));
@@ -243,7 +242,7 @@ const View = (() => {
       mode('local', 'Pour moi, dans ce projet', 'Écrit .claude/settings.local.json. Rien n\'est partagé.'),
       mode('shared', 'Pour toute l\'équipe', 'Écrit .claude/settings.json, à committer.'),
       mode('session', 'Pour une seule session', 'Ne touche à rien et ouvre un terminal Claude.')),
-    el('button', { class: 'btn primary big', disabled: !p || st.busy, onclick: h.go },
+    el('button', { class: 'btn mod-cta big', disabled: !p || st.busy, onclick: h.go },
       st.mode === 'session' ? 'Lancer Claude avec ' + (p ? p.name : 'ce preset') : 'Appliquer à ' + baseName(st.project))];
     if (st.result) {
       go.push(el('div', { class: 'result' }, st.result.text,
@@ -257,5 +256,18 @@ const View = (() => {
     box.replaceChildren(...sections.map((s) => el('section', {}, s)));
   }
 
-  return { el, baseName, vaultList, projects, presetTabs, presetHead, editor, apply };
+  // Barre d'état en bas à droite, comme dans Obsidian.
+  function statusBar(st) {
+    const bar = document.getElementById('statusBar');
+    const pv = st.preview;
+    const parts = [];
+    if (pv) {
+      const n = (side) => CATS.reduce((t, [k]) => t + pv.summary[side][k].length, 0);
+      parts.push(el('span', {}, n('on') + ' chargés'), el('span', {}, n('off') + ' ignorés'));
+    }
+    if (st.saveState) parts.push(el('span', {}, st.saveState));
+    bar.replaceChildren(...parts);
+  }
+
+  return { el, statusBar, baseName, vaultList, projects, presetTabs, presetHead, editor, apply };
 })();

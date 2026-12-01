@@ -75,18 +75,17 @@ chaque élément actif y est présent, et les serveurs MCP coupés ne démarrent
 et « Retirer » ramène exactement l'état d'avant. Seule exception : la skill seule dans un plugin actif (voir le tableau).
 
 ## Liste ou carte
-La **liste** règle tout ; chaque ligne a une pastille de la couleur de sa catégorie (la même que sur la carte).
-La **carte** est un graphe à forces, comme celui d'Obsidian : chaque plugin, dossier de skills ou coffre forme
-un nuage avec ce qu'il contient (notes d'un coffre et leurs liens `[[...]]`, fichiers d'une skill, skills, agents et
-serveurs d'un plugin). Un trait en pointillés relie deux éléments quand le texte de l'un cite l'autre
-(un CLAUDE.md qui parle d'une skill, une note qui cite un agent…). Ce qui est actif est rattaché à Claude, au centre,
-et prend sa couleur ; ce qui est coupé reste gris et s'éloigne. Molette pour zoomer (les noms des notes apparaissent),
-glisser pour déplacer, clic pour activer ou couper.
+La **liste** se lit comme la page Réglages d'Obsidian : nom et description à gauche, interrupteur à droite.
+La **carte** reprend la vue Graphe d'Obsidian : chaque plugin, dossier de skills ou coffre est un nuage de points avec
+ce qu'il contient (notes d'un coffre et leurs liens `[[...]]`, fichiers d'une skill, skills, agents et serveurs d'un plugin).
+Un trait en pointillés relie deux éléments quand le texte de l'un cite l'autre. Ce qui est actif est relié à Claude et
+prend la couleur de son groupe ; ce qui est coupé reste gris, comme une note non résolue. Panneau de réglages comme
+dans Obsidian (filtres, groupes, affichage, forces). Molette pour zoomer, glisser pour déplacer, clic pour activer ou couper.
 
 ## Style
-Choix faits en suivant les skills `frontend-design` (Anthropic) et Impeccable, qui listent les signes d'une interface
-générée : graphite façon Obsidian plutôt qu'un faux noir, une seule police embarquée (Bricolage Grotesque, licence OFL,
-`ui/bricolage-OFL.txt`), une couleur par catégorie et rien d'autre, pas de titres en capitales ni de monospace décoratif.
+Repris d'Obsidian : couleurs, tailles, arrondis et composants viennent de sa documentation officielle
+(`obsidianmd/obsidian-developer-docs`, pages « CSS variables ») ; finition inspirée du thème Minimal de kepano
+(`kepano/obsidian-minimal`). Police Inter, comme Obsidian (embarquée, licence OFL : `ui/inter-OFL.txt`).
 
 ## Limites connues
 - La liste des skills intégrées est indicative (relevée sur Claude Code 2.1).

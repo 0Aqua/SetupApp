@@ -232,9 +232,9 @@ const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 's
       assert.ok(live.summary.off.plugins.includes('outils@market'));
       assert.strictEqual(st.projects[0].path, proj);
       assert.strictEqual((await fetch(base + '/view.js')).status, 200);
-      const font = await fetch(base + '/bricolage.woff2');
+      const font = await fetch(base + '/inter.woff2');
       assert.strictEqual(font.headers.get('content-type'), 'font/woff2');
-      assert.ok((await font.arrayBuffer()).byteLength > 100000);
+      assert.ok((await font.arrayBuffer()).byteLength > 50000);
       const graph = await (await fetch(base + '/api/graph', { method: 'POST', headers: { 'X-Loadout-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project: proj }) })).json();
       assert.ok(graph.nodes.length > 10 && graph.links.length > 5);
     } finally { server.close(); }

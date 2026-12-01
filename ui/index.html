@@ -8,53 +8,63 @@
   <script>window.LOADOUT_TOKEN = '__LOADOUT_TOKEN__';</script>
 </head>
 <body>
+  <!-- Mise en page d'Obsidian : barre latérale en arbre, onglets au centre, barre « Appliquer » à droite. -->
   <div class="app">
     <!-- === [barre de gauche : projets et presets] === -->
-    <aside class="side">
-      <div class="brand">loadout</div>
-      <input id="projectSearch" class="search" type="search" placeholder="Chercher un projet" spellcheck="false">
-      <h2>Projets</h2>
-      <ul id="projectList" class="project-list"></ul>
-      <details class="add-project">
-        <summary>Ouvrir un autre dossier</summary>
-        <div class="row">
-          <input id="projectInput" type="text" placeholder="C:\Users\moi\projet" spellcheck="false">
-          <button id="projectOpen" class="btn">Ouvrir</button>
-        </div>
-      </details>
-      <h2>Presets</h2>
-      <nav id="presetTabs" class="preset-list" aria-label="Presets"></nav>
-      <div class="side-foot">
-        <button id="helpBtn" class="link quiet">Comment ça marche</button>
+    <aside class="side side-left">
+      <div class="side-head"><span class="app-name">Loadout</span></div>
+      <div class="side-body">
+        <details class="tree" open>
+          <summary class="tree-head"><svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>Projets</summary>
+          <input id="projectSearch" class="tree-search" type="search" placeholder="Rechercher…" spellcheck="false">
+          <ul id="projectList" class="tree-list"></ul>
+          <details class="add-project">
+            <summary>Ouvrir un autre dossier</summary>
+            <div class="row">
+              <input id="projectInput" type="text" placeholder="C:\Users\moi\projet" spellcheck="false">
+              <button id="projectOpen" class="btn">Ouvrir</button>
+            </div>
+          </details>
+        </details>
+        <details class="tree" open>
+          <summary class="tree-head"><svg class="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>Presets</summary>
+          <nav id="presetTabs" class="tree-list" aria-label="Presets"></nav>
+        </details>
       </div>
+      <div class="side-foot"><button id="helpBtn" class="clickable">Aide</button></div>
     </aside>
 
-    <!-- === [centre : preset en liste ou en carte] === -->
+    <!-- === [centre : onglets Liste et Carte] === -->
     <main class="main">
-      <header id="presetHead" class="preset-head"></header>
-      <div class="view-switch" role="tablist" aria-label="Affichage">
-        <button id="viewList" class="vs" role="tab">Liste</button>
-        <button id="viewMap" class="vs" role="tab">Carte</button>
+      <div class="tab-bar" role="tablist" aria-label="Affichage">
+        <button id="viewList" class="tab" role="tab">Liste</button>
+        <button id="viewMap" class="tab" role="tab">Carte</button>
       </div>
-      <div id="editor" class="editor"></div>
+      <div id="listView" class="list-view">
+        <div class="note">
+          <header id="presetHead" class="note-head"></header>
+          <div id="editor" class="editor"></div>
+        </div>
+      </div>
       <div id="map" class="map" hidden>
-        <canvas id="mapCanvas" aria-label="Carte de ce que Claude charge avec ce preset"></canvas>
+        <canvas id="mapCanvas" aria-label="Graphe de ce que Claude charge avec ce preset"></canvas>
+        <div id="mapTitle" class="map-title"></div>
+        <div id="mapControls" class="graph-controls"></div>
         <div id="mapTip" class="map-tip" hidden></div>
-        <div class="map-tools"><button id="mapFit" class="btn small">Recentrer</button></div>
-        <div id="mapLegend" class="map-legend"></div>
-        <div class="map-hint">Molette pour zoomer, glisser pour déplacer, clic pour activer ou couper</div>
       </div>
+      <div id="statusBar" class="status-bar"></div>
     </main>
 
-    <!-- === [panneau de droite : appliquer] === -->
-    <aside class="panel">
-      <div id="applyPanel" class="apply"></div>
+    <!-- === [barre de droite : appliquer] === -->
+    <aside class="side side-right">
+      <div class="side-head"><span>Appliquer</span></div>
+      <div id="applyPanel" class="side-body apply"></div>
     </aside>
   </div>
 
-  <dialog id="help" class="help">
-    <form method="dialog"><button class="btn ghost close" aria-label="Fermer">Fermer</button></form>
-    <h2>Comment ça marche</h2>
+  <dialog id="help" class="modal">
+    <form method="dialog"><button class="modal-close" aria-label="Fermer">×</button></form>
+    <h2>Aide</h2>
     <p>Un <b>preset</b> dit ce que Claude charge pour un type de travail (jeux Roblox, dessin, site web…).
       Ce qui est coupé n'est pas lu du tout : Claude ne voit ni son nom ni sa description, et un serveur MCP coupé
       n'est même pas lancé. Ce que tu installeras plus tard reste actif tant que tu ne l'as pas coupé.</p>
@@ -68,26 +78,23 @@
       <dt>Instructions</dt><dd>Les fichiers <code>CLAUDE.md</code> et <code>.claude/rules</code>, lus au démarrage.</dd>
       <dt>Coffre Obsidian</dt><dd>Un dossier de notes. Ouvert, Claude peut lire et modifier les notes en plus du projet (comme <code>--add-dir</code>).</dd>
     </dl>
-    <h3>Liste ou carte</h3>
-    <p>La carte montre tout ce qui est installé, comme le graphe d'Obsidian. Chaque plugin, dossier de skills ou coffre
-      forme un nuage avec ce qu'il contient : les notes d'un coffre et leurs liens, les fichiers d'une skill, le contenu d'un plugin.
-      Un trait relie aussi deux éléments quand l'un cite l'autre (un CLAUDE.md qui parle d'une skill, par exemple).
-      Ce qui est actif est rattaché à Claude, au centre, et prend sa couleur ; ce qui est coupé reste gris et s'éloigne.
-      Clique un point pour activer ou couper ce qu'il représente.</p>
+    <h3>La carte</h3>
+    <p>Comme le graphe d'Obsidian : chaque plugin, dossier de skills ou coffre est un nuage de points avec ce qu'il contient
+      (notes et leurs liens, fichiers d'une skill, contenu d'un plugin). Un trait en pointillés relie deux éléments quand l'un cite l'autre.
+      Ce qui est actif est relié à Claude et prend la couleur de son groupe ; ce qui est coupé reste gris.
+      Clique un point pour l'activer ou le couper.</p>
     <h3>Les trois façons d'appliquer</h3>
     <dl>
-      <dt>Ce projet, pour moi</dt><dd>Écrit dans <code>.claude/settings.local.json</code> du projet. Personne d'autre n'est touché.</dd>
-      <dt>Ce projet, partagé</dt><dd>Écrit dans <code>.claude/settings.json</code>, à committer pour l'équipe et les sessions cloud.</dd>
-      <dt>Une seule session</dt><dd>Ne modifie aucun fichier du projet : ouvre un terminal avec <code>claude --settings</code>.</dd>
+      <dt>Pour moi, dans ce projet</dt><dd>Écrit dans <code>.claude/settings.local.json</code>. Personne d'autre n'est touché.</dd>
+      <dt>Pour toute l'équipe</dt><dd>Écrit dans <code>.claude/settings.json</code>, à committer.</dd>
+      <dt>Pour une seule session</dt><dd>Ne modifie aucun fichier : ouvre un terminal avec <code>claude --settings</code>.</dd>
     </dl>
-    <h3>Sans risque</h3>
-    <p>Loadout n'écrit que des réglages officiels de Claude Code et note tout ce qu'il change dans
-      <code>.claude/loadout.json</code>. « Retirer » remet le fichier exactement comme avant.</p>
-    <p class="muted">Les réglages sont lus au démarrage : relance Claude Code dans le projet après avoir appliqué.</p>
+    <p class="muted">Loadout n'écrit que des réglages officiels de Claude Code et note tout ce qu'il change dans
+      <code>.claude/loadout.json</code>. « Retirer » remet le fichier exactement comme avant. Relance Claude Code après avoir appliqué.</p>
   </dialog>
 
   <input id="importFile" type="file" accept="application/json,.json" hidden>
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="notice" role="status" aria-live="polite"></div>
   <script src="view.js"></script>
   <script src="map.js"></script>
   <script src="app.js"></script>

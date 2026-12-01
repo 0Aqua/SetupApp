@@ -22,7 +22,7 @@
 - `src/presets.js` : stockage `~/.claude-loadout/presets.json`, modèles de départ, `suggestPresets` (détection par fichiers).
 - `src/apply.js` : `computePlan` (preset -> réglages), `summarize`, `sessionSettings`, `applyToObject`/`unapplyObject`, `apply`/`clear`/`preview`.
 - `ui/index.html` : squelette + aide. `ui/view.js` : barre de gauche, en-tête, liste, panneau Appliquer. `ui/map.js` : carte (canvas, forces, zoom, glisser, clic = activer/couper).
-  `ui/app.js` : état, API, actions, bascule Liste/Carte. `ui/style.css` : thème sombre unique.
+  `ui/app.js` : état, API, actions, bascule Liste/Carte. `ui/style.css` : variables d'Obsidian (sombre) en tête, puis composants.
 - `tests/run.js` : tests rapides avec un faux `~/.claude`. `tests/real-claude.js` : vérification avec le vrai `claude` (variables LOADOUT_EXTRA/LOADOUT_CJ pour essayer un réglage).
 
 ## Décisions

@@ -25,9 +25,9 @@ let toastTimer;
 function toast(msg, isError) {
   const t = $('toast');
   t.textContent = msg;
-  t.className = 'toast show' + (isError ? ' error' : '');
+  t.className = 'notice show' + (isError ? ' error' : '');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.className = 'toast'; }, isError ? 6000 : 3000);
+  toastTimer = setTimeout(() => { t.className = 'notice'; }, isError ? 6000 : 3000);
 }
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -38,7 +38,7 @@ const guard = (fn) => (...a) => Promise.resolve(fn(...a)).catch((e) => { state.b
 const debounce = (fn, ms) => { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; };
 
 // === [rendu] ===
-const renderApply = () => View.apply(state, handlers);
+const renderApply = () => { View.apply(state, handlers); View.statusBar(state); };
 function renderEditor() {
   View.presetHead(state, handlers);
   if (state.view === 'map') MapView.update(state, handlers); else View.editor(state, handlers);
@@ -63,7 +63,7 @@ const ensureGraph = guard(async () => {
 function setView(v) {
   state.view = v;
   store.set('loadout.view', v);
-  $('editor').hidden = v === 'map';
+  $('listView').hidden = v === 'map';
   $('map').hidden = v !== 'map';
   $('viewList').classList.toggle('selected', v === 'list');
   $('viewMap').classList.toggle('selected', v === 'map');
@@ -75,6 +75,7 @@ function setSaveState(text) {
   state.saveState = text;
   const n = $('savedState');
   if (n) n.textContent = text;
+  View.statusBar(state);
 }
 
 // === [chargement] ===
