@@ -1,17 +1,17 @@
 # Loadout
 
-Des **presets** pour Claude Code : un clic pour activer les bons plugins, skills et serveurs MCP
+Des **presets** pour Claude Code : un clic pour activer les bons plugins, skills, serveurs MCP, agents, instructions et coffres Obsidian
 selon le projet (un preset « Roblox », un preset « Art », un preset « Web »…), au lieu de tout cocher
 et décocher à la main.
 
 ## En 3 étapes
 1. **Choisis un projet** (la liste montre les dossiers où tu as déjà lancé Claude Code).
-2. **Choisis ou règle un preset** avec des interrupteurs : plugins, skills, serveurs MCP et coffres Obsidian.
+2. **Choisis ou règle un preset** avec des interrupteurs (ou sur la carte) : plugins, skills, serveurs MCP, agents, CLAUDE.md et règles, coffres Obsidian.
 3. **Applique-le** : pour toi seul, partagé avec le dépôt, ou juste pour une session dans un nouveau terminal.
 
 ## Ce qui le rend différent
 - **Réglages natifs uniquement.** Loadout écrit dans `.claude/settings.local.json` du projet
-  (`enabledPlugins`, `skillOverrides`, `permissions.deny`, listes MCP). Il ne déplace aucun fichier
+  (`enabledPlugins`, `skillOverrides`, `permissions`, `deniedMcpServers`, `claudeMdExcludes`, listes MCP). Il ne déplace aucun fichier
   et ne remplace pas la commande `claude`. Cela marche donc avec la ligne de commande et avec l'onglet Code de l'app
   Claude, qui lisent les mêmes fichiers.
 - **Annulable exactement.** Tout ce qui est changé est noté dans `.claude/loadout.json` ; « Retirer » remet
@@ -53,24 +53,32 @@ node src/cli.js launch roblox C:\chemin\du\projet
 ```
 
 ## Comment un preset est traduit
-| Dans le preset | Écrit dans les réglages du projet |
-| --- | --- |
-| plugin décoché | `enabledPlugins: { "nom@marché": false }` |
-| skill perso ou du projet décochée | `skillOverrides: { "nom": "off" }` |
-| skill d'un plugin actif décochée | `permissions.deny: ["Skill(plugin:skill)"]` |
-| serveur de `.mcp.json` | `enabledMcpjsonServers` / `disabledMcpjsonServers` |
-| plugin de claude.ai décoché | `enabledPlugins: { "nom@synced": false }` |
-| skill de claude.ai ou intégrée décochée | `skillOverrides: { "nom": "off" }` |
-| serveur MCP perso, local ou Claude Desktop décoché | `permissions.deny: ["mcp__nom"]` |
-| coffre Obsidian coché | `permissions.additionalDirectories: ["chemin du coffre"]` |
+| Dans le preset | Écrit dans les réglages du projet | Effet vérifié |
+| --- | --- | --- |
+| plugin décoché | `enabledPlugins: { "nom@marché": false }` | rien du plugin n'est chargé, ses serveurs ne sont pas lancés |
+| skill perso, du projet, de claude.ai ou intégrée décochée | `skillOverrides: { "nom": "off" }` | absente : ni nom ni description |
+| skill d'un plugin actif décochée | `permissions.deny: ["Skill(plugin:skill)"]` | **encore listée**, appel refusé (aucun réglage ne la cache) |
+| agent décoché (perso, projet ou plugin) | `permissions.deny: ["Agent(nom)"]` | absent |
+| serveur MCP perso, local ou Claude Desktop décoché | `deniedMcpServers: [{ "serverName": "nom" }]` | pas lancé, outils absents |
+| serveur MCP d'un plugin actif décoché | `deniedMcpServers: [{ "serverName": "plugin:plugin:serveur" }]` | pas lancé |
+| serveur de `.mcp.json` | `enabledMcpjsonServers` / `disabledMcpjsonServers` | coupé : pas lancé |
+| CLAUDE.md ou règle décoché | `claudeMdExcludes: ["chemin absolu"]` | pas lu |
+| coffre Obsidian coché | `permissions.additionalDirectories: ["chemin du coffre"]` | Claude peut lire et modifier ses notes |
 
 Tout ce qui est installé **après** la création du preset reste actif tant qu'on ne l'a pas décoché.
 
-## Vérifié avec le vrai Claude Code (2.1)
-Chaque ligne du tableau a été testée en demandant à Claude la liste de ses skills et outils, avant et après :
-skills coupées absentes, plugins coupés absents, serveurs MCP coupés absents, mode `--settings` identique.
-Une skill de plugin coupée reste visible dans la liste de Claude mais son appel est refusé
-(« Skill execution blocked by permission rules »).
+## Vérifié avec le vrai Claude Code
+`node tests/real-claude.js` (Claude Code 2.1.333) monte un faux compte (plugins, skills, agents, serveurs MCP,
+CLAUDE.md, règles, coffre), applique un preset avec Loadout, lance `claude -p` vers un faux serveur d'API local et lit
+**la requête exacte envoyée au modèle** : chaque élément coupé y est absent (ni nom, ni description, ni outil),
+chaque élément actif y est présent, et les serveurs MCP coupés ne démarrent pas. Même résultat en mode `--settings`,
+et « Retirer » ramène exactement l'état d'avant. Seule exception : la skill seule dans un plugin actif (voir le tableau).
+
+## Liste ou carte
+La **liste** règle tout avec des interrupteurs. La **carte** montre le même preset comme un organisme :
+Claude au centre ; ce qui est actif s'en approche et y est relié par un fil où remontent des impulsions
+(ce qu'il charge) ; ce qui est coupé dérive au bord, sans lien. Un coffre échange dans les deux sens.
+Une skill « listée mais bloquée » garde un fil en pointillé. Clic sur un point : activer ou couper.
 
 ## Limites connues
 - La liste des skills intégrées est indicative (relevée sur Claude Code 2.1).
@@ -80,5 +88,6 @@ Une skill de plugin coupée reste visible dans la liste de Claude mais son appel
 
 ## Tests
 ```bash
-node tests/run.js
+node tests/run.js          # tests rapides, sans Claude Code
+node tests/real-claude.js  # vérification avec le vrai Claude Code installé (hors ligne)
 ```

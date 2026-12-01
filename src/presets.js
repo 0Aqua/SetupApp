@@ -35,6 +35,7 @@ function normalize(p) {
   return {
     id, name: String(p.name || id), description: String(p.description || ''),
     plugins: list(p.plugins), skills: list(p.skills), pluginSkillsOff: list(p.pluginSkillsOff), mcp: list(p.mcp), vaults: list(p.vaults),
+    agentsOff: list(p.agentsOff), memoryOff: list(p.memoryOff),
     detect: list(p.detect), keywords: list(p.keywords),
     color: COLORS.includes(p.color) ? p.color : 'vert',
   };
@@ -47,7 +48,7 @@ function loadPresets() {
   } catch {
     // Les skills intégrées restent actives au départ, sauf dans « Minimal ».
     const builtins = require('./scan').BUILTIN_SKILLS.map((b) => b.name);
-    return STARTERS.map((s) => normalize({ ...s, plugins: [], skills: s.id === 'minimal' ? [] : builtins, pluginSkillsOff: [], mcp: [], vaults: [] }));
+    return STARTERS.map((s) => normalize({ ...s, plugins: [], skills: s.id === 'minimal' ? [] : builtins, pluginSkillsOff: [], mcp: [], vaults: [], agentsOff: [], memoryOff: [] }));
   }
 }
 

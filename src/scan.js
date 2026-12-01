@@ -72,12 +72,38 @@ function listCommands(dir) {
   });
 }
 
+// Agents (sous-agents) : fichiers agents/*.md, nommés par le `name:` de l'en-tête, sinon par le fichier.
+function listAgents(dir, prefix) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entries.filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => {
+    const head = readSkillHeader(path.join(dir, e.name), e.name.slice(0, -3)) || {};
+    const name = head.name || e.name.slice(0, -3);
+    return { name: prefix ? prefix + ':' + name : name, description: head.description || '' };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Serveurs MCP d'un plugin (.mcp.json du plugin ou champ mcpServers de plugin.json).
+// Claude Code les nomme « plugin:<plugin>:<serveur> » (vérifié en vrai).
+function pluginMcp(root, prefix) {
+  const meta = readJson(path.join(root, '.claude-plugin', 'plugin.json'), {});
+  let servers = readJson(path.join(root, '.mcp.json'), {}).mcpServers || {};
+  if (meta.mcpServers && typeof meta.mcpServers === 'object') servers = { ...servers, ...meta.mcpServers };
+  if (typeof meta.mcpServers === 'string') servers = { ...servers, ...(readJson(path.join(root, meta.mcpServers), {}).mcpServers || {}) };
+  return Object.keys(servers).sort().map((n) => ({ name: n, fullName: 'plugin:' + prefix + ':' + n }));
+}
+
 // Skills + commandes d'un plugin installé dans `root`, nommées « prefixe:nom ».
 function pluginSkills(root, prefix) {
   const list = [...listSkills(path.join(root, 'skills')), ...listCommands(path.join(root, 'commands'))];
   const seen = new Set();
   return list.filter((s) => !seen.has(s.name) && seen.add(s.name))
     .map((s) => ({ ...s, fullName: prefix + ':' + s.name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function pluginParts(root, prefix) {
+  if (!root) return { skills: [], agents: [], mcp: [] };
+  return { skills: pluginSkills(root, prefix), agents: listAgents(path.join(root, 'agents'), prefix), mcp: pluginMcp(root, prefix) };
 }
 
 function listSkills(skillsDir) {
@@ -103,13 +129,15 @@ function listPlugins() {
   for (const [id, installs] of Object.entries(installed.plugins || {})) {
     const inst = Array.isArray(installs) ? installs[0] : installs;
     const short = id.split('@')[0];
-    const skills = inst && inst.installPath ? pluginSkills(inst.installPath, short) : [];
+    const root = inst && inst.installPath;
+    const meta = root ? readJson(path.join(root, '.claude-plugin', 'plugin.json'), {}) : {};
     out.push({
       id,
       name: short,
       version: inst && inst.version,
+      description: meta.description || '',
       enabledByUser: enabled[id] !== false,
-      skills,
+      ...pluginParts(root, short),
     });
   }
   for (const p of listSyncedPlugins()) out.push(p);
@@ -127,7 +155,7 @@ function listSyncedPlugins() {
       const meta = readJson(path.join(root, '.claude-plugin', 'plugin.json'), null);
       if (!meta || !meta.name) continue;
       out.push({ id: meta.name + '@synced', name: meta.name, version: meta.version, source: 'claude.ai',
-        description: meta.description || '', skills: pluginSkills(root, meta.name) });
+        description: meta.description || '', ...pluginParts(root, meta.name) });
     }
   }
   return out;
@@ -183,6 +211,43 @@ function listMcp(projectDir) {
   return out;
 }
 
+// === [mémoire : CLAUDE.md et règles] ===
+// Fichiers d'instructions lus au démarrage. Clé = « perso:chemin » ou « projet:chemin » (relatif),
+// pour qu'un preset puisse couper par exemple CLAUDE.local.md dans tous les projets.
+function listMdTree(dir, rel, out, depth = 0) {
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (e.name.startsWith('.')) continue;
+    if (e.isDirectory() && depth < 4) listMdTree(path.join(dir, e.name), rel + '/' + e.name, out, depth + 1);
+    else if (e.isFile() && e.name.endsWith('.md')) out.push(rel + '/' + e.name);
+  }
+}
+function firstLine(file) {
+  try {
+    const text = fs.readFileSync(file, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+    const line = text.split(/\r?\n/).find((l) => l.trim()) || '';
+    return line.replace(/^#+\s*/, '').trim().slice(0, 140);
+  } catch { return ''; }
+}
+function listMemory(projectDir) {
+  const out = [];
+  const add = (scope, base, rel) => {
+    const file = path.join(base, ...rel.split('/'));
+    try { if (!fs.statSync(file).isFile()) return; } catch { return; }
+    out.push({ key: scope + ':' + rel, scope, rel, path: file, description: firstLine(file) });
+  };
+  add('perso', claudeDir(), 'CLAUDE.md');
+  const userRules = []; listMdTree(path.join(claudeDir(), 'rules'), 'rules', userRules);
+  userRules.forEach((r) => add('perso', claudeDir(), r));
+  if (projectDir) {
+    for (const r of ['CLAUDE.md', 'CLAUDE.local.md', '.claude/CLAUDE.md']) add('projet', projectDir, r);
+    const rules = []; listMdTree(path.join(projectDir, '.claude', 'rules'), '.claude/rules', rules);
+    rules.forEach((r) => add('projet', projectDir, r));
+  }
+  return out;
+}
+
 // === [coffres obsidian] ===
 // Coffres connus d'Obsidian (obsidian.json > vaults > {path}), seulement ceux qui existent encore.
 function listVaults() {
@@ -216,6 +281,9 @@ function scan(projectDir) {
     projectSkills: projectDir ? listSkills(path.join(projectDir, '.claude', 'skills')) : [],
     mcp: listMcp(projectDir),
     vaults: listVaults(),
+    agents: [...listAgents(path.join(claudeDir(), 'agents')).map((a) => ({ ...a, scope: 'perso' })),
+      ...(projectDir ? listAgents(path.join(projectDir, '.claude', 'agents')).map((a) => ({ ...a, scope: 'projet' })) : [])],
+    memory: listMemory(projectDir),
   };
 }
 

@@ -8,76 +8,83 @@
   <script>window.LOADOUT_TOKEN = '__LOADOUT_TOKEN__';</script>
 </head>
 <body>
-  <header class="top">
-    <div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Loadout</div>
-    <ol class="steps" aria-label="Étapes">
-      <li><b>1</b> Choisis un projet</li>
-      <li><b>2</b> Choisis ou règle un preset</li>
-      <li><b>3</b> Applique-le</li>
-    </ol>
-    <button id="helpBtn" class="btn ghost">Comment ça marche</button>
-  </header>
-
-  <main class="layout">
-    <!-- === [colonne 1 : projets] === -->
-    <aside class="col">
-      <h2 class="col-title"><span class="num">1</span>Projet</h2>
+  <div class="app">
+    <!-- === [barre de gauche : projets et presets] === -->
+    <aside class="side">
+      <div class="brand">loadout</div>
       <input id="projectSearch" class="search" type="search" placeholder="Chercher un projet" spellcheck="false">
+      <div class="side-label">Projet</div>
       <ul id="projectList" class="project-list"></ul>
       <details class="add-project">
-        <summary>Ajouter un autre dossier</summary>
+        <summary>+ Autre dossier</summary>
         <div class="row">
-          <input id="projectInput" type="text" placeholder="C:\Users\moi\mon-projet" spellcheck="false">
+          <input id="projectInput" type="text" placeholder="C:\Users\moi\projet" spellcheck="false">
           <button id="projectOpen" class="btn">Ouvrir</button>
         </div>
       </details>
+      <div class="side-label">Presets</div>
+      <nav id="presetTabs" class="preset-list" aria-label="Presets"></nav>
+      <div class="side-foot">
+        <button id="helpBtn" class="link quiet">Comment ça marche</button>
+      </div>
     </aside>
 
-    <!-- === [colonne 2 : presets] === -->
-    <section class="col wide">
-      <h2 class="col-title"><span class="num">2</span>Preset</h2>
-      <div id="presetTabs" class="preset-tabs"></div>
-      <div id="editor" class="card editor"></div>
-    </section>
+    <!-- === [centre : preset en liste ou en carte] === -->
+    <main class="main">
+      <header id="presetHead" class="preset-head"></header>
+      <div class="view-switch" role="tablist" aria-label="Affichage">
+        <button id="viewList" class="vs" role="tab">Liste</button>
+        <button id="viewMap" class="vs" role="tab">Carte</button>
+      </div>
+      <div id="editor" class="editor"></div>
+      <div id="map" class="map" hidden>
+        <canvas id="mapCanvas" aria-label="Carte de ce que Claude charge avec ce preset"></canvas>
+        <div id="mapTip" class="map-tip" hidden></div>
+        <div id="mapLegend" class="map-legend"></div>
+      </div>
+    </main>
 
-    <!-- === [colonne 3 : appliquer] === -->
-    <aside class="col">
-      <h2 class="col-title"><span class="num">3</span>Appliquer</h2>
-      <div id="applyPanel" class="card apply"></div>
+    <!-- === [panneau de droite : appliquer] === -->
+    <aside class="panel">
+      <div id="applyPanel" class="apply"></div>
     </aside>
-  </main>
+  </div>
 
   <dialog id="help" class="help">
     <form method="dialog"><button class="btn ghost close" aria-label="Fermer">Fermer</button></form>
     <h2>Comment ça marche</h2>
-    <p>Un <b>preset</b> est une liste de ce qui doit rester <b>actif</b> pour un type de travail
-      (jeux Roblox, dessin, site web…). Tout le reste est coupé. Ce que tu installeras plus tard reste actif
-      tant que tu ne l'as pas coupé.</p>
+    <p>Un <b>preset</b> dit ce que Claude charge pour un type de travail (jeux Roblox, dessin, site web…).
+      Ce qui est coupé n'est pas lu du tout : Claude ne voit ni son nom ni sa description, et un serveur MCP coupé
+      n'est même pas lancé. Ce que tu installeras plus tard reste actif tant que tu ne l'as pas coupé.</p>
     <h3>Les mots</h3>
     <dl>
-      <dt>Plugin</dt><dd>Un paquet installé (via <code>/plugin</code> ou claude.ai). Il peut contenir des skills, des commandes, des serveurs MCP et des hooks. Le couper coupe tout son contenu.</dd>
-      <dt>Skill</dt><dd>Une fiche de savoir-faire que Claude lit quand le sujet s'y prête. Coupée, Claude ne la voit plus.</dd>
-      <dt>Skill d'un plugin</dt><dd>Peut être coupée seule, en gardant le reste du plugin. Claude la voit encore dans sa liste mais ne peut plus l'utiliser (règle « deny »).</dd>
+      <dt>Plugin</dt><dd>Un paquet installé (via <code>/plugin</code> ou claude.ai) : skills, commandes, agents, serveurs MCP, hooks. Le couper coupe tout son contenu.</dd>
+      <dt>Skill</dt><dd>Une fiche de savoir-faire que Claude ouvre quand le sujet s'y prête.</dd>
+      <dt>Skill d'un plugin actif</dt><dd>Seule exception : coupée seule, elle reste dans la liste de Claude mais il ne peut plus l'ouvrir. Pour qu'elle disparaisse, coupe le plugin.</dd>
       <dt>Serveur MCP</dt><dd>Un connecteur qui donne des outils à Claude : GitHub, Figma, Roblox Studio…</dd>
-      <dt>Coffre Obsidian</dt><dd>Un dossier de notes Obsidian. Coché, Claude peut le lire et le modifier en plus du projet (comme <code>--add-dir</code>).</dd>
+      <dt>Agent</dt><dd>Un assistant spécialisé que Claude peut lancer pour une sous-tâche.</dd>
+      <dt>Instructions</dt><dd>Les fichiers <code>CLAUDE.md</code> et <code>.claude/rules</code>, lus au démarrage.</dd>
+      <dt>Coffre Obsidian</dt><dd>Un dossier de notes. Ouvert, Claude peut lire et modifier les notes en plus du projet (comme <code>--add-dir</code>).</dd>
     </dl>
+    <h3>Liste ou carte</h3>
+    <p>La carte montre la même chose autrement : au centre, Claude. Ce qui est actif est relié et nourrit le centre ;
+      ce qui est coupé dérive au bord, sans lien. Clique un point pour l'activer ou le couper.</p>
     <h3>Les trois façons d'appliquer</h3>
     <dl>
       <dt>Ce projet, pour moi</dt><dd>Écrit dans <code>.claude/settings.local.json</code> du projet. Personne d'autre n'est touché.</dd>
-      <dt>Ce projet, partagé</dt><dd>Écrit dans <code>.claude/settings.json</code>, à committer : toute l'équipe et les sessions cloud en profitent.</dd>
-      <dt>Une seule session</dt><dd>Ne modifie aucun fichier du projet : ouvre un terminal avec <code>claude --settings</code>. Pratique pour avoir plusieurs fenêtres, chacune avec son preset.</dd>
+      <dt>Ce projet, partagé</dt><dd>Écrit dans <code>.claude/settings.json</code>, à committer pour l'équipe et les sessions cloud.</dd>
+      <dt>Une seule session</dt><dd>Ne modifie aucun fichier du projet : ouvre un terminal avec <code>claude --settings</code>.</dd>
     </dl>
     <h3>Sans risque</h3>
     <p>Loadout n'écrit que des réglages officiels de Claude Code et note tout ce qu'il change dans
-      <code>.claude/loadout.json</code>. « Retirer » remet le fichier exactement comme avant.
-      Une copie <code>.loadout-backup</code> est faite la première fois.</p>
-    <p class="muted">Les réglages sont lus au démarrage : relance Claude Code dans le projet après avoir appliqué.
-      Fonctionne avec la ligne de commande et l'onglet Code de l'app Claude.</p>
+      <code>.claude/loadout.json</code>. « Retirer » remet le fichier exactement comme avant.</p>
+    <p class="muted">Les réglages sont lus au démarrage : relance Claude Code dans le projet après avoir appliqué.</p>
   </dialog>
 
   <input id="importFile" type="file" accept="application/json,.json" hidden>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="view.js"></script>
+  <script src="map.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

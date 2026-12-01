@@ -7,6 +7,7 @@ const state = {
   data: null, presets: [], selected: null, project: null,
   filter: 'all', search: '', projectSearch: '', mode: 'local',
   preview: null, result: null, busy: false, detectOpen: false, saveState: '', expanded: {},
+  view: 'list',
 };
 
 // === [outils] ===
@@ -38,11 +39,25 @@ const debounce = (fn, ms) => { let t; return () => { clearTimeout(t); t = setTim
 
 // === [rendu] ===
 const renderApply = () => View.apply(state, handlers);
+function renderEditor() {
+  View.presetHead(state, handlers);
+  if (state.view === 'map') MapView.update(state, handlers); else View.editor(state, handlers);
+}
 function renderAll() {
   View.projects(state, handlers);
   View.presetTabs(state, handlers);
-  View.editor(state, handlers);
+  renderEditor();
   renderApply();
+}
+function setView(v) {
+  state.view = v;
+  store.set('loadout.view', v);
+  $('editor').hidden = v === 'map';
+  $('map').hidden = v !== 'map';
+  $('viewList').classList.toggle('selected', v === 'list');
+  $('viewMap').classList.toggle('selected', v === 'map');
+  if (v === 'map') MapView.start(); else MapView.stop();
+  if (state.data) renderEditor();
 }
 function setSaveState(text) {
   state.saveState = text;
@@ -88,7 +103,9 @@ function changed(rerenderEditor) {
   saveSoon();
   previewSoon();
   View.presetTabs(state, handlers);
-  if (rerenderEditor) View.editor(state, handlers);
+  if (state.view === 'map') MapView.update(state, handlers);
+  else if (rerenderEditor) View.editor(state, handlers);
+  if (rerenderEditor) View.presetHead(state, handlers);
 }
 
 async function refreshPreview() {
@@ -119,6 +136,10 @@ const handlers = {
       if (on) p.pluginSkillsOff = [];
     } else if (group === 'mcp') {
       p.mcp = on ? inv.mcp.map((x) => x.name) : [];
+    } else if (group === 'agents') {
+      p.agentsOff = on ? [] : inv.agents.map((x) => x.name);
+    } else if (group === 'memory') {
+      p.memoryOff = on ? [] : inv.memory.map((x) => x.key);
     } else if (group === 'vaults') {
       const manual = p.vaults.filter((v) => !inv.vaults.some((x) => x.path === v));
       p.vaults = on ? [...inv.vaults.map((x) => x.path), ...manual] : [];
@@ -152,9 +173,10 @@ const handlers = {
     let n = 1;
     while (state.presets.some((p) => p.id === 'preset-' + n)) n++;
     const builtins = state.data.inventory.builtinSkills.map((b) => b.name);
-    state.presets.push({ id: 'preset-' + n, name: 'Nouveau preset ' + n, description: '', color: 'bleu', plugins: [], skills: builtins, pluginSkillsOff: [], mcp: [], vaults: [], detect: [], keywords: [] });
+    state.presets.push({ id: 'preset-' + n, name: 'Nouveau preset ' + n, description: '', color: 'bleu', plugins: [], skills: builtins, pluginSkillsOff: [], mcp: [], vaults: [], agentsOff: [], memoryOff: [], detect: [], keywords: [] });
     state.selected = 'preset-' + n;
     changed(true);
+    renderEditor();
     document.querySelector('.ed-name').select();
   },
   duplicate() {
@@ -196,6 +218,7 @@ const handlers = {
     for (const s of [...inv.userSkills, ...inv.projectSkills, ...inv.syncedSkills, ...inv.builtinSkills]) if (hit(s.name, s.description)) add(p.skills, s.name);
     for (const m of inv.mcp) if (hit(m.name)) add(p.mcp, m.name);
     for (const v of inv.vaults) if (hit(v.name)) add(p.vaults, v.path);
+    for (const a of inv.agents) if (hit(a.name, a.description) && p.agentsOff.includes(a.name)) { p.agentsOff.splice(p.agentsOff.indexOf(a.name), 1); n++; }
     changed(true);
     toast(n ? n + ' élément(s) activé(s).' : 'Rien de nouveau ne correspond à ces mots-clés.');
   },
@@ -239,7 +262,7 @@ $('importFile').addEventListener('change', guard(async (e) => {
     if (!p || !p.name) continue;
     let id = p.id || p.name;
     while (state.presets.some((x) => x.id === id)) id += '-import';
-    state.presets.push({ plugins: [], skills: [], pluginSkillsOff: [], mcp: [], vaults: [], detect: [], keywords: [], ...p, id });
+    state.presets.push({ plugins: [], skills: [], pluginSkillsOff: [], mcp: [], vaults: [], agentsOff: [], memoryOff: [], detect: [], keywords: [], ...p, id });
     n++;
   }
   await save();
@@ -250,6 +273,9 @@ $('projectSearch').addEventListener('input', (e) => { state.projectSearch = e.ta
 $('projectOpen').addEventListener('click', () => handlers.selectProject($('projectInput').value.trim()));
 $('projectInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') handlers.selectProject(e.target.value.trim()); });
 $('helpBtn').addEventListener('click', () => $('help').showModal());
+$('viewList').addEventListener('click', () => setView('list'));
+$('viewMap').addEventListener('click', () => setView('map'));
+setView(store.get('loadout.view') === 'map' ? 'map' : 'list');
 if (!store.get('loadout.seenHelp')) { store.set('loadout.seenHelp', '1'); $('help').showModal(); }
 
 load(store.get('loadout.project'));

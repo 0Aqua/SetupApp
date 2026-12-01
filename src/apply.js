@@ -1,5 +1,5 @@
 // Application d'un preset à un projet : écrit les réglages natifs de Claude Code
-// (enabledPlugins, skillOverrides, permissions.deny, permissions.additionalDirectories, listes MCP) dans .claude/settings(.local).json,
+// (enabledPlugins, skillOverrides, permissions.deny/additionalDirectories, deniedMcpServers, claudeMdExcludes, listes MCP) dans .claude/settings(.local).json,
 // en notant tout ce qui a été changé dans .claude/loadout.json pour pouvoir l'annuler exactement.
 'use strict';
 const fs = require('fs');
@@ -8,17 +8,29 @@ const path = require('path');
 // === [plan] ===
 // Transforme un preset + l'inventaire en réglages à poser. Tout ce qui est connu
 // et absent du preset est coupé ; ce qui sera installé plus tard reste actif par défaut.
+// Agents et fichiers CLAUDE.md : listes de ce qui est COUPÉ (agentsOff, memoryOff), le reste reste actif.
+// Chaque réglage a été vérifié avec le vrai Claude Code (tests/real-claude.js) : un élément coupé
+// n'apparaît plus dans ce que reçoit le modèle et un serveur MCP coupé n'est pas lancé,
+// sauf une skill seule dans un plugin actif (encore listée, appel refusé).
+const LIST_KEYS = ['deny', 'additionalDirectories', 'deniedMcpServers', 'claudeMdExcludes', 'enabledMcpjsonServers', 'disabledMcpjsonServers'];
+
 function computePlan(preset, inv) {
-  const plan = { enabledPlugins: {}, skillOverrides: {}, deny: [], enabledMcpjsonServers: [], disabledMcpjsonServers: [], additionalDirectories: [], warnings: [] };
+  const plan = { enabledPlugins: {}, skillOverrides: {}, warnings: [] };
+  for (const k of LIST_KEYS) plan[k] = [];
   const pluginsOn = new Set(preset.plugins);
   const skillsOn = new Set(preset.skills);
-  const pluginSkillsOff = new Set(preset.pluginSkillsOff || []);
+  const pluginOff = new Set(preset.pluginSkillsOff || []);
   const mcpOn = new Set(preset.mcp);
+  const agentsOff = new Set(preset.agentsOff || []);
+  const memoryOff = new Set(preset.memoryOff || []);
 
   for (const p of inv.plugins) {
     const on = pluginsOn.has(p.id);
     plan.enabledPlugins[p.id] = on;
-    if (on) for (const s of p.skills) if (pluginSkillsOff.has(s.fullName)) plan.deny.push('Skill(' + s.fullName + ')');
+    if (!on) continue; // plugin coupé : rien de lui n'est chargé
+    for (const s of p.skills) if (pluginOff.has(s.fullName)) plan.deny.push('Skill(' + s.fullName + ')');
+    for (const a of p.agents || []) if (pluginOff.has('agent:' + a.name)) plan.deny.push('Agent(' + a.name + ')');
+    for (const m of p.mcp || []) if (pluginOff.has('mcp:' + m.fullName)) plan.deniedMcpServers.push({ serverName: m.fullName });
   }
   for (const s of allSkills(inv)) {
     plan.skillOverrides[s.name] = skillsOn.has(s.name) ? 'on' : 'off';
@@ -26,8 +38,10 @@ function computePlan(preset, inv) {
   for (const m of inv.mcp) {
     const on = mcpOn.has(m.name);
     if (m.scope === 'project') (on ? plan.enabledMcpjsonServers : plan.disabledMcpjsonServers).push(m.name);
-    else if (!on) plan.deny.push('mcp__' + m.name);
+    else if (!on) plan.deniedMcpServers.push({ serverName: m.name }); // le serveur n'est même pas lancé
   }
+  for (const a of inv.agents || []) if (agentsOff.has(a.name)) plan.deny.push('Agent(' + a.name + ')');
+  for (const f of inv.memory || []) if (memoryOff.has(f.key)) plan.claudeMdExcludes.push(f.path.split(path.sep).join('/'));
   // Coffres Obsidian : ouverts à Claude comme dossiers en plus (équivalent de --add-dir).
   // Rien n'est « coupé » ici : un coffre non choisi n'est simplement pas ouvert.
   for (const dir of preset.vaults || []) {
@@ -35,10 +49,12 @@ function computePlan(preset, inv) {
     if (isDir(dir)) plan.additionalDirectories.push(dir);
     else plan.warnings.push('Coffre introuvable, ignoré : ' + dir);
   }
-  plan.deny = [...new Set(plan.deny)];
+  for (const k of LIST_KEYS) plan[k] = uniq(plan[k]);
   return plan;
 }
 
+const keyOf = (x) => (typeof x === 'string' ? x : JSON.stringify(x));
+const uniq = (list) => { const seen = new Set(); return list.filter((x) => !seen.has(keyOf(x)) && seen.add(keyOf(x))); };
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
 
 // Toutes les skills réglables par skillOverrides (perso, projet, claude.ai, intégrées).
@@ -46,33 +62,50 @@ function allSkills(inv) {
   return [...(inv.builtinSkills || []), ...(inv.syncedSkills || []), ...inv.userSkills, ...inv.projectSkills];
 }
 
+// Où va chaque liste : dans permissions ou à la racine des réglages.
+const IN_PERMISSIONS = new Set(['deny', 'additionalDirectories']);
+
 // Réglages pour une session seule (option --settings) : aucun fichier du projet n'est touché.
 function sessionSettings(plan) {
   const s = { enabledPlugins: plan.enabledPlugins, skillOverrides: plan.skillOverrides };
-  if (plan.deny.length) s.permissions = { deny: plan.deny };
-  if (plan.additionalDirectories.length) s.permissions = { ...s.permissions, additionalDirectories: plan.additionalDirectories };
-  if (plan.enabledMcpjsonServers.length) s.enabledMcpjsonServers = plan.enabledMcpjsonServers;
-  if (plan.disabledMcpjsonServers.length) s.disabledMcpjsonServers = plan.disabledMcpjsonServers;
+  for (const k of LIST_KEYS) {
+    if (!plan[k].length) continue;
+    if (IN_PERMISSIONS.has(k)) (s.permissions = s.permissions || {})[k] = plan[k];
+    else s[k] = plan[k];
+  }
   return s;
 }
 
 // Résumé en clair : ce qui reste actif et ce qui est coupé, par catégorie.
 function summarize(plan, inv) {
-  const on = { plugins: [], skills: [], mcp: [], vaults: plan.additionalDirectories.slice() };
-  const off = { plugins: [], skills: [], mcp: [] };
+  const cats = ['plugins', 'skills', 'mcp', 'agents', 'memory'];
+  const on = { vaults: plan.additionalDirectories.slice() };
+  const off = { vaults: [] };
+  for (const c of cats) { on[c] = []; off[c] = []; }
   for (const [id, v] of Object.entries(plan.enabledPlugins)) (v ? on : off).plugins.push(id);
   for (const [n, v] of Object.entries(plan.skillOverrides)) (v === 'on' ? on : off).skills.push(n);
-  for (const d of plan.deny) if (d.startsWith('Skill(')) off.skills.push(d.slice(6, -1));
-  const mcpOff = new Set([...plan.disabledMcpjsonServers, ...plan.deny.filter((d) => d.startsWith('mcp__')).map((d) => d.slice(5))]);
+  const denied = new Set(plan.deny);
+  const mcpDenied = new Set(plan.deniedMcpServers.map((x) => x.serverName));
+  const pluginsOn = inv.plugins.filter((p) => plan.enabledPlugins[p.id]);
+  for (const p of pluginsOn) {
+    for (const s of p.skills) if (denied.has('Skill(' + s.fullName + ')')) off.skills.push(s.fullName);
+    for (const a of p.agents || []) (denied.has('Agent(' + a.name + ')') ? off : on).agents.push(a.name);
+    for (const m of p.mcp || []) (mcpDenied.has(m.fullName) ? off : on).mcp.push(m.fullName);
+  }
+  const mcpOff = new Set([...plan.disabledMcpjsonServers, ...mcpDenied]);
   for (const m of inv.mcp) (mcpOff.has(m.name) ? off : on).mcp.push(m.name);
+  for (const a of inv.agents || []) (denied.has('Agent(' + a.name + ')') ? off : on).agents.push(a.name);
+  const excluded = new Set(plan.claudeMdExcludes);
+  for (const f of inv.memory || []) (excluded.has(f.path.split(path.sep).join('/')) ? off : on).memory.push(f.key);
   return { on, off };
 }
 
 // === [fusion pure] ===
 // Pose le plan sur un objet de réglages. Renvoie le nouvel objet et la trace pour annuler.
+// Pour les listes, seuls les éléments ajoutés par Loadout sont notés : ceux de l'utilisateur ne sont jamais retirés.
 function applyToObject(settings, plan) {
   const s = JSON.parse(JSON.stringify(settings || {}));
-  const record = { previous: { enabledPlugins: {}, skillOverrides: {} }, added: { deny: [], additionalDirectories: [], enabledMcpjsonServers: [], disabledMcpjsonServers: [] } };
+  const record = { previous: { enabledPlugins: {}, skillOverrides: {} }, added: {} };
   const warnings = (plan.warnings || []).slice();
 
   for (const key of ['enabledPlugins', 'skillOverrides']) {
@@ -84,18 +117,18 @@ function applyToObject(settings, plan) {
       s[key][k] = v;
     }
   }
-  const addTo = (getList, setList, items, bucket) => {
-    if (!items.length) return;
-    const list = Array.isArray(getList()) ? getList().slice() : [];
-    for (const it of items) if (!list.includes(it)) { list.push(it); record.added[bucket].push(it); }
-    setList(list);
-  };
   s.permissions = s.permissions && typeof s.permissions === 'object' ? s.permissions : {};
-  addTo(() => s.permissions.deny, (l) => { s.permissions.deny = l; }, plan.deny, 'deny');
-  addTo(() => s.permissions.additionalDirectories, (l) => { s.permissions.additionalDirectories = l; }, plan.additionalDirectories || [], 'additionalDirectories');
+  for (const k of LIST_KEYS) {
+    record.added[k] = [];
+    const items = plan[k] || [];
+    if (!items.length) continue;
+    const holder = IN_PERMISSIONS.has(k) ? s.permissions : s;
+    const list = Array.isArray(holder[k]) ? holder[k].slice() : [];
+    const have = new Set(list.map(keyOf));
+    for (const it of items) if (!have.has(keyOf(it))) { list.push(it); record.added[k].push(it); }
+    holder[k] = list;
+  }
   if (!Object.keys(s.permissions).length) delete s.permissions;
-  addTo(() => s.enabledMcpjsonServers, (l) => { s.enabledMcpjsonServers = l; }, plan.enabledMcpjsonServers, 'enabledMcpjsonServers');
-  addTo(() => s.disabledMcpjsonServers, (l) => { s.disabledMcpjsonServers = l; }, plan.disabledMcpjsonServers, 'disabledMcpjsonServers');
 
   for (const name of plan.enabledMcpjsonServers) {
     if ((s.disabledMcpjsonServers || []).includes(name) && !record.added.disabledMcpjsonServers.includes(name)) {
@@ -116,17 +149,15 @@ function unapplyObject(settings, record) {
     }
     if (!Object.keys(s[key]).length) delete s[key];
   }
-  const removeFrom = (obj, key, items) => {
-    if (!obj || !Array.isArray(obj[key])) return;
-    obj[key] = obj[key].filter((x) => !items.includes(x));
-    if (!obj[key].length) delete obj[key];
-  };
   const added = record.added || {};
-  removeFrom(s.permissions, 'deny', added.deny || []);
-  removeFrom(s.permissions, 'additionalDirectories', added.additionalDirectories || []);
+  for (const k of LIST_KEYS) {
+    const holder = IN_PERMISSIONS.has(k) ? s.permissions : s;
+    const items = new Set((added[k] || []).map(keyOf));
+    if (!holder || !Array.isArray(holder[k]) || !items.size) continue;
+    holder[k] = holder[k].filter((x) => !items.has(keyOf(x)));
+    if (!holder[k].length) delete holder[k];
+  }
   if (s.permissions && !Object.keys(s.permissions).length) delete s.permissions;
-  removeFrom(s, 'enabledMcpjsonServers', added.enabledMcpjsonServers || []);
-  removeFrom(s, 'disabledMcpjsonServers', added.disabledMcpjsonServers || []);
   return s;
 }
 
