@@ -1,0 +1,13 @@
+{
+  "name": "loadout",
+  "version": "0.1.0",
+  "description": "Presets de skills, plugins et serveurs MCP pour Claude Code, appliqués par projet.",
+  "bin": { "loadout": "src/cli.js" },
+  "scripts": {
+    "start": "node src/cli.js",
+    "test": "node tests/run.js"
+  },
+  "engines": { "node": ">=18" },
+  "files": ["src", "ui"],
+  "license": "MIT"
+}

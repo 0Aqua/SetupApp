@@ -1,0 +1,134 @@
+// Tests de Loadout : `node tests/run.js`. Crée un faux ~/.claude dans un dossier temporaire.
+// Sortie courte : OK ou la liste des erreurs.
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const assert = require('assert');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'loadout-test-'));
+const cfg = path.join(tmp, 'claude');
+const proj = path.join(tmp, 'mon-jeu');
+process.env.CLAUDE_CONFIG_DIR = cfg;
+process.env.LOADOUT_HOME = path.join(tmp, 'store');
+
+// === [faux environnement] ===
+const w = (file, content) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content, null, 2)); };
+const pluginDir = path.join(cfg, 'plugins', 'cache', 'outils', 'outils', '1.0.0');
+w(path.join(cfg, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'outils@market': [{ scope: 'user', installPath: pluginDir, version: '1.0.0' }], 'art@market': [{ scope: 'user', installPath: path.join(tmp, 'absent') }] } });
+w(path.join(pluginDir, 'skills', 'deploy', 'SKILL.md'), '---\nname: deploy\ndescription: Déployer le site\n---\n');
+w(path.join(pluginDir, 'skills', 'review', 'SKILL.md'), '---\nname: review\ndescription: >\n  Relire le code\n  ligne par ligne\n---\n');
+w(path.join(cfg, 'settings.json'), { enabledPlugins: { 'outils@market': true } });
+w(path.join(cfg, 'skills', 'luau-style', 'SKILL.md'), '---\nname: luau-style\ndescription: "Style Luau pour Roblox"\n---\n');
+w(path.join(cfg, 'skills', 'dessin', 'SKILL.md'), '---\ndescription: Dessin sans IA slop\n---\n');
+w(path.join(cfg, '.claude.json'), { mcpServers: { github: {}, figma: {} }, projects: { [proj]: { mcpServers: { local1: {} } } } });
+w(path.join(proj, '.mcp.json'), { mcpServers: { rojo: {}, db: {} } });
+w(path.join(proj, 'default.project.json'), '{}');
+w(path.join(proj, 'src', 'main.luau'), '');
+const original = { permissions: { allow: ['Bash(npm test)'], deny: ['Read(.env)'] }, skillOverrides: { dessin: 'name-only' }, model: 'opus' };
+w(path.join(proj, '.claude', 'settings.local.json'), original);
+
+const { scan, knownProjects } = require('../src/scan');
+const presets = require('../src/presets');
+const applier = require('../src/apply');
+const errors = [];
+const test = async (name, fn) => { try { await fn(); } catch (e) { errors.push(name + ' : ' + e.message); } };
+const readLocal = () => JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'settings.local.json'), 'utf8'));
+
+(async () => {
+  const inv = scan(proj);
+
+  await test('inventaire', () => {
+    assert.deepStrictEqual(inv.plugins.map((p) => p.id), ['art@market', 'outils@market']);
+    assert.deepStrictEqual(inv.plugins[1].skills.map((s) => s.fullName), ['outils:deploy', 'outils:review']);
+    assert.strictEqual(inv.plugins[1].skills[1].description, 'Relire le code ligne par ligne');
+    assert.deepStrictEqual(inv.userSkills.map((s) => s.name), ['dessin', 'luau-style']);
+    assert.strictEqual(inv.userSkills[1].description, 'Style Luau pour Roblox');
+    assert.deepStrictEqual(inv.mcp.map((m) => m.scope + ':' + m.name), ['user:github', 'user:figma', 'local:local1', 'project:rojo', 'project:db']);
+    assert.deepStrictEqual(knownProjects(), [proj]);
+  });
+
+  const roblox = presets.normalize({ id: 'roblox', name: 'Roblox', plugins: ['outils@market'], pluginSkillsOff: ['outils:deploy'], skills: ['luau-style'], mcp: ['github', 'rojo'], detect: ['default.project.json', '*.luau', '*.psd'] });
+  const art = presets.normalize({ id: 'art', name: 'Art', plugins: ['art@market'], skills: ['dessin'], mcp: ['figma'], detect: ['*.psd'] });
+
+  await test('plan', () => {
+    const plan = applier.computePlan(roblox, inv);
+    assert.deepStrictEqual(plan.enabledPlugins, { 'art@market': false, 'outils@market': true });
+    assert.deepStrictEqual(plan.skillOverrides, { dessin: 'off', 'luau-style': 'on' });
+    assert.deepStrictEqual(plan.deny.sort(), ['Skill(outils:deploy)', 'mcp__figma', 'mcp__local1'].sort());
+    assert.deepStrictEqual(plan.enabledMcpjsonServers, ['rojo']);
+    assert.deepStrictEqual(plan.disabledMcpjsonServers, ['db']);
+  });
+
+  await test('appliquer garde les réglages existants', () => {
+    applier.apply(proj, roblox, inv, 'local');
+    const s = readLocal();
+    assert.deepStrictEqual(s.permissions.allow, ['Bash(npm test)']);
+    assert.ok(s.permissions.deny.includes('Read(.env)') && s.permissions.deny.includes('Skill(outils:deploy)'));
+    assert.strictEqual(s.model, 'opus');
+    assert.strictEqual(s.skillOverrides.dessin, 'off');
+    assert.strictEqual(applier.status(proj).preset, 'roblox');
+    assert.ok(fs.existsSync(path.join(proj, '.claude', 'settings.local.json.loadout-backup')));
+  });
+
+  await test('changer de preset ne laisse pas de traces', () => {
+    applier.apply(proj, art, inv, 'local');
+    const s = readLocal();
+    assert.ok(!s.permissions.deny.includes('Skill(outils:deploy)'));
+    assert.ok(s.permissions.deny.includes('mcp__github'));
+    assert.strictEqual(s.enabledPlugins['art@market'], true);
+    assert.strictEqual(s.skillOverrides.dessin, 'on');
+  });
+
+  await test('retirer remet exactement le fichier d\'origine', () => {
+    applier.clear(proj);
+    assert.deepStrictEqual(readLocal(), original);
+    assert.strictEqual(applier.status(proj), null);
+  });
+
+  await test('mode partagé écrit settings.json', () => {
+    const r = applier.apply(proj, roblox, inv, 'shared');
+    assert.strictEqual(r.file, path.join('.claude', 'settings.json'));
+    applier.clear(proj);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'settings.json'), 'utf8')), {});
+  });
+
+  await test('JSON cassé : rien n\'est écrit', () => {
+    const f = path.join(proj, '.claude', 'settings.local.json');
+    fs.writeFileSync(f, '{ cassé');
+    assert.throws(() => applier.apply(proj, roblox, inv, 'local'), /illisible/);
+    assert.strictEqual(fs.readFileSync(f, 'utf8'), '{ cassé');
+    assert.strictEqual(applier.status(proj), null);
+    w(f, original);
+  });
+
+  await test('détection et stockage des presets', () => {
+    const sug = presets.suggestPresets(proj, [roblox, art]);
+    assert.deepStrictEqual(sug, [{ id: 'roblox', hits: ['default.project.json', '*.luau'] }]);
+    assert.ok(presets.loadPresets().some((p) => p.id === 'roblox'));
+    presets.savePresets([roblox, art]);
+    assert.deepStrictEqual(presets.loadPresets().map((p) => p.id), ['roblox', 'art']);
+    assert.throws(() => presets.savePresets([roblox, roblox]), /même identifiant/);
+  });
+
+  await test('serveur : jeton obligatoire et API', async () => {
+    const { createServer } = require('../src/server');
+    const { server, token } = createServer();
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const base = 'http://127.0.0.1:' + server.address().port;
+    try {
+      assert.strictEqual((await fetch(base + '/api/state')).status, 403);
+      const html = await (await fetch(base + '/')).text();
+      assert.ok(html.includes(token));
+      const st = await (await fetch(base + '/api/state?project=' + encodeURIComponent(proj), { headers: { 'X-Loadout-Token': token } })).json();
+      assert.strictEqual(st.suggestions[0].id, 'roblox');
+      const prev = await (await fetch(base + '/api/preview', { method: 'POST', headers: { 'X-Loadout-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ project: proj, preset: 'roblox', target: 'local' }) })).json();
+      assert.strictEqual(prev.after.skillOverrides['luau-style'], 'on');
+      assert.deepStrictEqual(readLocal(), original);
+    } finally { server.close(); }
+  });
+
+  fs.rmSync(tmp, { recursive: true, force: true });
+  if (errors.length) { console.log(errors.join('\n')); process.exit(1); }
+  console.log('OK');
+})();

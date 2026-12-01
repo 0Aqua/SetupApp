@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loadout</title>
+  <link rel="stylesheet" href="style.css">
+  <script>window.LOADOUT_TOKEN = '__LOADOUT_TOKEN__';</script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Loadout</div>
+    <p class="tagline">Presets de skills, plugins et serveurs MCP pour Claude Code</p>
+  </header>
+
+  <main class="layout">
+    <aside class="side">
+      <section class="block">
+        <h2>Projet</h2>
+        <select id="projectSelect" aria-label="Projets connus"></select>
+        <div class="row">
+          <input id="projectInput" type="text" placeholder="Chemin du dossier" spellcheck="false">
+          <button id="projectOpen" class="btn">Ouvrir</button>
+        </div>
+        <div id="projectStatus" class="status"></div>
+      </section>
+
+      <section class="block">
+        <div class="block-head">
+          <h2>Presets</h2>
+          <button id="presetNew" class="btn small">Nouveau</button>
+        </div>
+        <ul id="presetList" class="preset-list"></ul>
+      </section>
+    </aside>
+
+    <section class="editor" id="editor">
+      <div class="fields">
+        <label>Nom<input id="fName" type="text"></label>
+        <label>Description<input id="fDesc" type="text"></label>
+        <label>Fichiers qui signalent ce type de projet
+          <input id="fDetect" type="text" placeholder="ex. default.project.json, *.rbxl" spellcheck="false">
+        </label>
+        <label>Mots-clés
+          <span class="inline">
+            <input id="fKeywords" type="text" placeholder="ex. roblox, luau" spellcheck="false">
+            <button id="autoCheck" class="btn small" title="Coche les éléments dont le nom ou la description contient un mot-clé">Cocher selon les mots-clés</button>
+          </span>
+        </label>
+      </div>
+
+      <div id="groups" class="groups"></div>
+
+      <div id="preview" class="preview" hidden></div>
+
+      <footer class="actions">
+        <fieldset class="target">
+          <legend>Où écrire</legend>
+          <label><input type="radio" name="target" value="local" checked> Pour moi <code>settings.local.json</code></label>
+          <label><input type="radio" name="target" value="shared"> Partagé <code>settings.json</code></label>
+        </fieldset>
+        <div class="buttons">
+          <button id="presetDelete" class="btn ghost danger">Supprimer</button>
+          <button id="presetSave" class="btn">Enregistrer</button>
+          <button id="previewBtn" class="btn">Aperçu</button>
+          <button id="applyBtn" class="btn primary">Appliquer au projet</button>
+        </div>
+      </footer>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
