@@ -12,6 +12,8 @@
   Réglages, carte façon vue Graphe avec panneau Filtres/Groupes/Affichage/Forces. Rester au plus près d'Obsidian tant que
   l'utilisateur ne demande pas un autre style. Tout vérifié par `tests/real-claude.js` (Claude Code 2.1.333).
 - `tests/real-claude.js` : faux serveur d'API qui enregistre la requête envoyée au modèle -> preuve de ce que Claude voit. Terminal testé sous Linux (xterm) seulement.
+- Question ouverte : l'utilisateur demande pourquoi « le plugin » est passé de +13 % à +6 % entre V2.3 et V2.2 ; on ne sait pas encore de quel chiffre il parle (à lui demander).
+- Reste : retour de l'utilisateur sur la V2.3 (style Obsidian) et sur Windows (terminal).
 - Idées V3 : fenêtres de sessions dans l'appli elle-même ; appli de bureau (Tauri) ; preset appliqué
   automatiquement à l'ouverture d'un projet ; liste des skills intégrées lue depuis Claude Code au lieu d'être écrite à la main.
 
